@@ -1,0 +1,66 @@
+{
+  "name": "@farthershore/backend",
+  "version": "0.30.0",
+  "description": "Farther Shore backend SDK for builder upstreams: signed response usage, fail-closed gateway request verification, first-class webhook consumption, health, and lifecycle from FS_SECRET_KEY",
+  "type": "module",
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/types/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/types/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./express": {
+      "types": "./dist/types/adapters/express.d.ts",
+      "import": "./dist/adapters/express.js"
+    },
+    "./reflect": {
+      "types": "./dist/types/reflect/index.d.ts",
+      "import": "./dist/reflect/index.js"
+    },
+    "./runtime": {
+      "types": "./dist/types/generated/runtime-contract.d.ts",
+      "import": "./dist/generated/runtime-contract.js"
+    },
+    "./testing": {
+      "types": "./dist/types/testing/index.d.ts",
+      "import": "./dist/testing/index.js"
+    },
+    "./webhooks": {
+      "types": "./dist/types/webhooks/index.d.ts",
+      "import": "./dist/webhooks/index.js"
+    },
+    "./internal": {
+      "types": "./dist/types/internal/index.d.ts",
+      "import": "./dist/internal/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "CHANGELOG.md"
+  ],
+  "optionalDependencies": {
+    "@farthershore/cloudflared-darwin-arm64": "0.0.0",
+    "@farthershore/cloudflared-darwin-x64": "0.0.0",
+    "@farthershore/cloudflared-linux-arm64": "0.0.0",
+    "@farthershore/cloudflared-linux-x64": "0.0.0"
+  },
+  "peerDependencies": {
+    "express": "^4.0.0 || ^5.0.0"
+  },
+  "peerDependenciesMeta": {
+    "express": {
+      "optional": true
+    }
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/farther-shore/backend-node.git"
+  }
+}
