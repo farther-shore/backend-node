@@ -65,7 +65,7 @@ export declare function readDevKeysFile(path?: string): DevKeysFile;
  * Creates a persona client from the dev keys file a running service wrote, so
  * a test runner in a separate process can send signed requests to it.
  *
- * Start your service with `FS_DEV_MODE=simulated`; it writes
+ * Start your service with `createLocalDevRuntime()`; it writes
  * `.farthershore/dev-keys.json`. Your tests then read that file and call the
  * service as any persona.
  *

@@ -5,9 +5,15 @@
  */
 export type DevMode = "simulated";
 export type VerificationOutcome = "verified" | "rejected";
+/** Whether a traced permission check allowed or denied the caller. */
+export declare const AuthzDecision: {
+    readonly ALLOW: "allow";
+    readonly DENY: "deny";
+};
+export type AuthzDecision = (typeof AuthzDecision)[keyof typeof AuthzDecision];
 export type AuthzDecisionEntry = {
     permission: string;
-    decision: "allow" | "deny";
+    decision: AuthzDecision;
     reason?: string;
 };
 export type MeteringTraceEntry = {

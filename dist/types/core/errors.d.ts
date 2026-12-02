@@ -1,30 +1,28 @@
-import type { RuntimeErrorCode } from "../generated/runtime-contract.js";
 import type { LimitDescriptor } from "../runtime-types.js";
-/** Errors raised by the Backend SDK when it cannot serve a verified request
- * or obtain the secret for a webhook. For example, `route_unknown` means
- * the request signature is valid but this backend does not serve its route. */
-export declare const SDK_LOCAL_ERROR_CODES: {
-    /** Valid signature, unknown route id even after a forced bootstrap refresh. */
-    readonly routeUnknown: "route_unknown";
-    readonly webhookSecretsUnavailable: "webhook_secrets_unavailable";
-    readonly webhookSecretMissing: "webhook_secret_missing";
+import { ErrorCode } from "./vocabulary.js";
+/** Optional facts a {@link FartherShoreError} carries. */
+export type FartherShoreErrorOptions = {
+    /** The error that caused this one, kept as the standard `cause`. */
+    cause?: unknown;
+    /**
+     * The HTTP status the platform itself answered with, when the error relays
+     * one. Leave it out to use the code's status from {@link statusForCode}.
+     */
+    status?: number;
+    /** A plan-limit descriptor, for a self-minted limit denial. */
+    limitDescriptor?: LimitDescriptor;
+    /** Scalar facts merged into the `{ error: <code> }` answer body. */
+    details?: Readonly<Record<string, string>>;
 };
-export type SdkLocalErrorCode = (typeof SDK_LOCAL_ERROR_CODES)[keyof typeof SDK_LOCAL_ERROR_CODES];
-/** Every code a {@link FartherShoreError} can carry. */
-export type FartherShoreErrorCode = RuntimeErrorCode | SdkLocalErrorCode;
 /**
- * The error thrown when a request fails verification or the runtime cannot
- * start. It carries a stable `code` (such as `bad_signature` or
- * `missing_token`) and the HTTP `status` to respond with.
+ * The root of every error the SDK raises. It carries a stable `code` (an
+ * {@link ErrorCode}) and the HTTP `status` to answer with, or `null` when the
+ * code is never an HTTP answer.
  *
- * The Express middleware and `fs.handler()` turn it into
- * `{ error: <code> }` with that status for you. In other frameworks, catch it
- * and do the same.
+ * The Express middleware and `fs.handler()` answer `{ error: <code> }` with
+ * that status for you. In other frameworks, catch it and do the same.
  *
- * `limitDescriptor` is only set when you construct the error yourself to
- * surface a plan-limit denial; verification failures never carry it.
- *
- * @example Respond with the error's status
+ * @example Answer with the error's status
  * ```ts
  * import { FartherShoreError, initFromEnv } from "@farthershore/backend";
  *
@@ -40,7 +38,7 @@ export type FartherShoreErrorCode = RuntimeErrorCode | SdkLocalErrorCode;
  *       headers: request.headers,
  *     });
  *   } catch (error) {
- *     if (error instanceof FartherShoreError) {
+ *     if (error instanceof FartherShoreError && error.status !== null) {
  *       return Response.json({ error: error.code }, { status: error.status });
  *     }
  *     throw error;
@@ -52,39 +50,51 @@ export type FartherShoreErrorCode = RuntimeErrorCode | SdkLocalErrorCode;
  * @category Errors
  */
 export declare class FartherShoreError extends Error {
-    readonly code: FartherShoreErrorCode;
-    readonly status: number;
-    /** Present only when this error is a self-minted plan-limit deny (rare; the
-     *  backend usually relays the gateway's descriptor-bearing deny instead). */
+    readonly code: ErrorCode;
+    /** The HTTP status to answer with, or `null` for a non-HTTP code. */
+    readonly status: number | null;
+    /** Present only on a self-minted plan-limit denial. */
     readonly limitDescriptor?: LimitDescriptor;
     /**
-     * Extra scalar fields the adapters merge into the `{ error: <code> }` response
-     * body. Kept to strings so the body stays a flat, machine-readable envelope —
-     * `route_unknown` uses it to name the `routeId` that was not served, which is
-     * the single fact an operator needs to tell a stale cache from a real deny.
+     * Extra scalar fields the adapters merge into the `{ error: <code> }`
+     * answer. `route_unknown` uses it to name the `routeId` that was not
+     * served: the one fact that tells a stale cache from a real denial.
      */
     readonly details?: Readonly<Record<string, string>>;
-    constructor(code: FartherShoreErrorCode, message: string, status?: number, limitDescriptor?: LimitDescriptor, details?: Readonly<Record<string, string>>);
+    constructor(code: ErrorCode, message: string, options?: FartherShoreErrorOptions);
 }
 /**
- * Returns the HTTP status to respond with for a verification error code.
- * `body_too_large` is `413`; `surface_not_allowed` and `route_unknown` are
- * `403`; every other code is `401`.
- *
- * `route_unknown` is `403` rather than `401` because the caller's signature was
- * valid; your backend just does not serve that route yet.
- *
- * @param code A {@link FartherShoreError} code.
- * @returns The HTTP status code.
+ * Thrown when the caller lacks a required permission. Its code is
+ * `permission_denied` and its status `403`. `fs.handler()` turns it into
+ * `403 { error: "permission_denied" }`.
  *
  * @example
  * ```ts
- * import { statusForCode } from "@farthershore/backend";
+ * import {
+ *   FartherShorePermissionError,
+ *   requirePermission,
+ *   type FartherShoreContext,
+ * } from "@farthershore/backend";
  *
- * statusForCode("bad_signature"); // 401
- * statusForCode("body_too_large"); // 413
+ * declare const ctx: FartherShoreContext;
+ *
+ * try {
+ *   requirePermission(ctx, "billing:write");
+ * } catch (error) {
+ *   if (error instanceof FartherShorePermissionError) {
+ *     console.warn(`missing ${error.requiredPermission}`);
+ *   }
+ * }
  * ```
  *
  * @category Errors
  */
-export declare function statusForCode(code: FartherShoreErrorCode): number;
+export declare class FartherShorePermissionError extends FartherShoreError {
+    readonly code: typeof ErrorCode.PERMISSION_DENIED;
+    readonly status: number;
+    /** The permission key that was required but not held. */
+    readonly requiredPermission: string;
+    constructor(requiredPermission: string, message?: string);
+}
+/** A startup fault: an option the SDK cannot honour. */
+export declare function invalidConfiguration(message: string): FartherShoreError;

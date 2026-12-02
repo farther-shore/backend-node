@@ -2,8 +2,8 @@ import { type RuntimeBootstrapResponse, type RuntimeEnvironmentLabel, type Runti
 import type { DevMode } from "./traceSink.js";
 import type { DevSignerKeys } from "./signers.js";
 export declare const DEV_CORE_URL = "https://dev-gateway.farthershore.local";
-export declare const DEV_JWKS_URL = "https://dev-gateway.farthershore.local/.well-known/jwks.json";
-export declare const DEV_METERING_ENDPOINT = "https://dev-gateway.farthershore.local/v1/metering/events";
+export declare const DEV_JWKS_URL: string;
+export declare const DEV_METERING_ENDPOINT: string;
 /** Options for {@link createDevGateway}. */
 export type DevGatewayOptions = {
     environments?: RuntimeEnvironmentLabel[];
@@ -84,7 +84,7 @@ export type DevGateway = {
  *   personas: buildPersonaMap(),
  * });
  * // Mount fs middleware on the app, then send a signed application request.
- * const response = await client.asPersona("member").fetch("http://localhost:3000/v1/widgets");
+ * const response = await client.asPersona("admin").fetch("http://localhost:3000/v1/widgets");
  * ```
  *
  * @category Testing

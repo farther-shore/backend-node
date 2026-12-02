@@ -1,6 +1,121 @@
 import { createRequire as __createRequire } from "node:module";const require=__createRequire(import.meta.url);
 
+// src/core/vocabulary.ts
+var ErrorCode = {
+  // Refusals of a request (body `{ "error": "<code>" }`).
+  MISSING_SIGNATURE: "missing_signature",
+  MALFORMED_SIGNATURE: "malformed_signature",
+  UNKNOWN_KEY_ID: "unknown_key_id",
+  JWKS_UNAVAILABLE: "jwks_unavailable",
+  BAD_SIGNATURE: "bad_signature",
+  BODY_HASH_MISMATCH: "body_hash_mismatch",
+  ROUTE_MISMATCH: "route_mismatch",
+  CLOCK_SKEW: "clock_skew",
+  EXPIRED_SIGNATURE: "expired_signature",
+  REPLAYED_NONCE: "replayed_nonce",
+  BODY_TOO_LARGE: "body_too_large",
+  ENVIRONMENT_MISMATCH: "environment_mismatch",
+  ENVIRONMENT_UNKNOWN: "environment_unknown",
+  MISSING_TOKEN: "missing_token",
+  INVALID_TOKEN: "invalid_token",
+  CONTEXT_UNVERIFIED: "context_unverified",
+  PRINCIPAL_REQUIRED: "principal_required",
+  MEMBER_SUBJECT_REQUIRED: "member_subject_required",
+  SERVICE_SUBJECT_REQUIRED: "service_subject_required",
+  SURFACE_NOT_ALLOWED: "surface_not_allowed",
+  ROUTE_UNKNOWN: "route_unknown",
+  PERMISSION_DENIED: "permission_denied",
+  INVALID_JSON: "invalid_json",
+  INTERNAL_ERROR: "internal_error",
+  // Answers on the webhook path.
+  WEBHOOK_SECRETS_UNAVAILABLE: "webhook_secrets_unavailable",
+  WEBHOOK_SECRET_MISSING: "webhook_secret_missing",
+  METHOD_NOT_ALLOWED: "method_not_allowed",
+  PAYLOAD_TOO_LARGE: "payload_too_large",
+  RAW_BODY_UNAVAILABLE: "raw_body_unavailable",
+  INVALID_ENVELOPE: "invalid_envelope",
+  BUSINESS_MISMATCH: "business_mismatch",
+  STORE_UNAVAILABLE: "store_unavailable",
+  IN_FLIGHT: "in_flight",
+  HANDLER_ERROR: "handler_error",
+  // Malformed usage, raised to the handler. Never an HTTP answer.
+  INVALID_METER_KEY: "invalid_meter_key",
+  INVALID_METER_VALUE: "invalid_meter_value",
+  INVALID_UNITS_CONSUMED: "invalid_units_consumed",
+  // An option the client cannot honour. Never an HTTP answer.
+  INVALID_CONFIGURATION: "invalid_configuration"
+};
+var ERROR_CODE_STATUS = {
+  [ErrorCode.MISSING_SIGNATURE]: 401,
+  [ErrorCode.MALFORMED_SIGNATURE]: 401,
+  [ErrorCode.UNKNOWN_KEY_ID]: 401,
+  [ErrorCode.JWKS_UNAVAILABLE]: 401,
+  [ErrorCode.BAD_SIGNATURE]: 401,
+  [ErrorCode.BODY_HASH_MISMATCH]: 401,
+  [ErrorCode.ROUTE_MISMATCH]: 401,
+  [ErrorCode.CLOCK_SKEW]: 401,
+  [ErrorCode.EXPIRED_SIGNATURE]: 401,
+  [ErrorCode.REPLAYED_NONCE]: 401,
+  [ErrorCode.BODY_TOO_LARGE]: 413,
+  [ErrorCode.ENVIRONMENT_MISMATCH]: 401,
+  [ErrorCode.ENVIRONMENT_UNKNOWN]: 401,
+  [ErrorCode.MISSING_TOKEN]: 401,
+  [ErrorCode.INVALID_TOKEN]: 401,
+  [ErrorCode.CONTEXT_UNVERIFIED]: 401,
+  [ErrorCode.PRINCIPAL_REQUIRED]: 401,
+  [ErrorCode.MEMBER_SUBJECT_REQUIRED]: 403,
+  [ErrorCode.SERVICE_SUBJECT_REQUIRED]: 403,
+  [ErrorCode.SURFACE_NOT_ALLOWED]: 403,
+  [ErrorCode.ROUTE_UNKNOWN]: 403,
+  [ErrorCode.PERMISSION_DENIED]: 403,
+  [ErrorCode.INVALID_JSON]: 400,
+  [ErrorCode.INTERNAL_ERROR]: 500,
+  [ErrorCode.WEBHOOK_SECRETS_UNAVAILABLE]: 503,
+  [ErrorCode.WEBHOOK_SECRET_MISSING]: 503,
+  [ErrorCode.METHOD_NOT_ALLOWED]: 405,
+  [ErrorCode.PAYLOAD_TOO_LARGE]: 413,
+  [ErrorCode.RAW_BODY_UNAVAILABLE]: 400,
+  [ErrorCode.INVALID_ENVELOPE]: 400,
+  [ErrorCode.BUSINESS_MISMATCH]: 401,
+  [ErrorCode.STORE_UNAVAILABLE]: 503,
+  [ErrorCode.IN_FLIGHT]: 503,
+  [ErrorCode.HANDLER_ERROR]: 500,
+  [ErrorCode.INVALID_METER_KEY]: null,
+  [ErrorCode.INVALID_METER_VALUE]: null,
+  [ErrorCode.INVALID_UNITS_CONSUMED]: null,
+  [ErrorCode.INVALID_CONFIGURATION]: null
+};
+function statusForCode(code) {
+  return ERROR_CODE_STATUS[code];
+}
+var Transport = {
+  RESPONSE_HEADERS: "in_band",
+  POST_STREAM: "post_stream"
+};
+var SECRET_KEY_ENV = "FS_SECRET_KEY";
+
 // src/generated/runtime-contract.ts
+var RUNTIME_ERROR_CODES = {
+  missingSignature: ErrorCode.MISSING_SIGNATURE,
+  malformedSignature: ErrorCode.MALFORMED_SIGNATURE,
+  unknownKeyId: ErrorCode.UNKNOWN_KEY_ID,
+  jwksUnavailable: ErrorCode.JWKS_UNAVAILABLE,
+  badSignature: ErrorCode.BAD_SIGNATURE,
+  bodyHashMismatch: ErrorCode.BODY_HASH_MISMATCH,
+  routeMismatch: ErrorCode.ROUTE_MISMATCH,
+  clockSkew: ErrorCode.CLOCK_SKEW,
+  expiredSignature: ErrorCode.EXPIRED_SIGNATURE,
+  replayedNonce: ErrorCode.REPLAYED_NONCE,
+  bodyTooLarge: ErrorCode.BODY_TOO_LARGE,
+  environmentMismatch: ErrorCode.ENVIRONMENT_MISMATCH,
+  environmentUnknown: ErrorCode.ENVIRONMENT_UNKNOWN,
+  missingToken: ErrorCode.MISSING_TOKEN,
+  invalidToken: ErrorCode.INVALID_TOKEN,
+  contextUnverified: ErrorCode.CONTEXT_UNVERIFIED,
+  memberSubjectRequired: ErrorCode.MEMBER_SUBJECT_REQUIRED,
+  serviceSubjectRequired: ErrorCode.SERVICE_SUBJECT_REQUIRED,
+  surfaceNotAllowed: ErrorCode.SURFACE_NOT_ALLOWED
+};
 var RUNTIME_BODY_HASH_CONTRACT = {
   algorithm: "SHA-256",
   encoding: "hex-lower",
@@ -25,7 +140,7 @@ var RUNTIME_RESPONSE_METERING_CONTRACT = {
     token: "x-fs-metering-token"
   },
   token: {
-    environmentVariable: "FS_SECRET_KEY",
+    environmentVariable: SECRET_KEY_ENV,
     presentation: "x-fs-metering-token",
     storage: "sha256-hash-only"
   },
@@ -46,10 +161,10 @@ var RUNTIME_RESPONSE_METERING_CONTRACT = {
     measurements: "Array<{ meter: string; values: Record<string, number>; dims?: Record<string, string> }>?"
   },
   errors: {
-    missingToken: "missing_token",
-    invalidMeterKey: "invalid_meter_key",
-    invalidMeterValue: "invalid_meter_value",
-    invalidUnitsConsumed: "invalid_units_consumed"
+    missingToken: ErrorCode.MISSING_TOKEN,
+    invalidMeterKey: ErrorCode.INVALID_METER_KEY,
+    invalidMeterValue: ErrorCode.INVALID_METER_VALUE,
+    invalidUnitsConsumed: ErrorCode.INVALID_UNITS_CONSUMED
   },
   httpAdapter: {
     input: "Request",
@@ -60,19 +175,50 @@ var RUNTIME_RESPONSE_METERING_CONTRACT = {
   }
 };
 
+// src/core/errors.ts
+var FartherShoreError = class extends Error {
+  code;
+  /** The HTTP status to answer with, or `null` for a non-HTTP code. */
+  status;
+  /** Present only on a self-minted plan-limit denial. */
+  limitDescriptor;
+  /**
+   * Extra scalar fields the adapters merge into the `{ error: <code> }`
+   * answer. `route_unknown` uses it to name the `routeId` that was not
+   * served: the one fact that tells a stale cache from a real denial.
+   */
+  details;
+  constructor(code, message, options = {}) {
+    if (options.cause === void 0) {
+      super(message);
+    } else {
+      super(message, { cause: options.cause });
+    }
+    this.name = "FartherShoreError";
+    this.code = code;
+    if (options.status === void 0) {
+      this.status = statusForCode(code);
+    } else {
+      this.status = options.status;
+    }
+    if (options.limitDescriptor !== void 0) {
+      this.limitDescriptor = options.limitDescriptor;
+    }
+    if (options.details !== void 0) {
+      this.details = options.details;
+    }
+  }
+};
+
 // src/response-metering.ts
 var RESPONSE_METERING_HEADERS = RUNTIME_RESPONSE_METERING_CONTRACT.headers;
-var RESPONSE_METERING_ERROR_CODES = RUNTIME_RESPONSE_METERING_CONTRACT.errors;
 var METERING_PAYLOAD_HEADER = RESPONSE_METERING_HEADERS.payload;
 var METERING_SIGNATURE_HEADER = RESPONSE_METERING_HEADERS.signature;
 var METERING_TOKEN_HEADER = RESPONSE_METERING_HEADERS.token;
-var DEFAULT_TOKEN_ENV = RUNTIME_RESPONSE_METERING_CONTRACT.token.environmentVariable;
-var MeteringError = class extends Error {
-  code;
+var MeteringError = class extends FartherShoreError {
   constructor(code, message) {
-    super(message);
+    super(code, message);
     this.name = "MeteringError";
-    this.code = code;
   }
 };
 async function signPayload(payload, token) {
@@ -83,12 +229,12 @@ async function signPayload(payload, token) {
     false,
     ["sign"]
   );
-  const signature = await crypto.subtle.sign(
-    "HMAC",
-    key,
-    typeof payload === "string" ? new TextEncoder().encode(payload) : new Uint8Array(payload)
-  );
+  const signature = await crypto.subtle.sign("HMAC", key, bytesOf(payload));
   return base64url(new Uint8Array(signature));
+}
+function bytesOf(payload) {
+  if (typeof payload === "string") return new TextEncoder().encode(payload);
+  return new Uint8Array(payload);
 }
 function base64url(bytes) {
   let binary = "";
@@ -108,10 +254,7 @@ var RESERVED_KEYS = new Set(
   Object.getOwnPropertyNames(Object.prototype).concat("prototype")
 );
 function invalid(message) {
-  return new MeteringError(
-    RESPONSE_METERING_ERROR_CODES.invalidUnitsConsumed,
-    message
-  );
+  return new MeteringError(ErrorCode.INVALID_UNITS_CONSUMED, message);
 }
 function isUnitsConsumedKey(key) {
   return UNIT_KEY_RE.test(key) && !RESERVED_KEYS.has(key);
@@ -126,7 +269,7 @@ function validateUnitsConsumed(input) {
     );
   }
   const entries = Object.entries(input).sort(
-    ([a], [b]) => a < b ? -1 : a > b ? 1 : 0
+    ([a], [b]) => compareKeys(a, b)
   );
   if (entries.length === 0) {
     throw invalid("unitsConsumed must name at least one usage unit");
@@ -160,7 +303,8 @@ function fromSubUnits(subUnits) {
   const base = 10n ** BigInt(SCALE);
   const fraction = (subUnits % base).toString().padStart(SCALE, "0").replace(/0+$/, "");
   const whole = (subUnits / base).toString();
-  return fraction === "" ? whole : `${whole}.${fraction}`;
+  if (fraction === "") return whole;
+  return `${whole}.${fraction}`;
 }
 function sumUnitsConsumed(...maps) {
   const totals = /* @__PURE__ */ new Map();
@@ -187,6 +331,11 @@ function sumUnitsConsumed(...maps) {
   }
   return out;
 }
+function compareKeys(a, b) {
+  if (a < b) return -1;
+  if (a > b) return 1;
+  return 0;
+}
 
 // src/core/report.ts
 var MEASUREMENTS_VERSION = 1;
@@ -209,7 +358,7 @@ function createReportFn(channels) {
       )) {
         return {
           ok: false,
-          transport: "post_stream",
+          transport: Transport.POST_STREAM,
           reason: "dims conflict with this request's pending post-stream batch: the request receipt rates under ONE dims tuple"
         };
       }
@@ -223,14 +372,14 @@ function createReportFn(channels) {
     if (postStreamFinalized) {
       return {
         ok: false,
-        transport: "post_stream",
+        transport: Transport.POST_STREAM,
         reason: "the served request already used its post-stream callback; report multiple meters in ONE call \u2014 ctx.report([a, b]) \u2014 or before the flush"
       };
     }
     if (hasStamped()) {
       return {
         ok: false,
-        transport: "post_stream",
+        transport: Transport.POST_STREAM,
         reason: "this request already reported in-band; every report on one request must share the stamped aggregate (before the response is sent)"
       };
     }
@@ -243,19 +392,17 @@ function createReportFn(channels) {
     batch.flush = new Promise((resolve) => setTimeout(resolve, 0)).then(
       async () => {
         pendingPostStreamBatch = null;
-        const result = await channels.postStream({
-          measurements: batch.measurements,
-          ...batch.unitsConsumed ? { unitsConsumed: batch.unitsConsumed } : {}
-        });
-        return result.ok ? { ok: true, transport: "post_stream" } : {
-          ok: false,
-          transport: "post_stream",
-          reason: result.reason ?? "post-stream delivery failed",
-          // Carry the platform's own diagnosis to the caller verbatim.
-          ...result.code ? { code: result.code } : {},
-          ...result.message ? { message: result.message } : {},
-          ...result.status !== void 0 ? { status: result.status } : {}
+        const delivery = {
+          measurements: batch.measurements
         };
+        if (batch.unitsConsumed) {
+          delivery.unitsConsumed = batch.unitsConsumed;
+        }
+        const result = await channels.postStream(delivery);
+        if (result.ok) {
+          return { ok: true, transport: Transport.POST_STREAM };
+        }
+        return postStreamFailure(result);
       }
     );
     pendingPostStreamBatch = batch;
@@ -285,7 +432,7 @@ function createReportFn(channels) {
       sink.stampHeaders(headers);
       stampedMeasurements = measurements;
       stampedUnits = unitsConsumed;
-      return { ok: true, transport: "in_band" };
+      return { ok: true, transport: Transport.RESPONSE_HEADERS };
     });
     inBandTail = run.then(
       () => void 0,
@@ -294,25 +441,19 @@ function createReportFn(channels) {
     return run;
   };
   return async (input) => {
-    const inputs = Array.isArray(input) ? input : [input];
+    const inputs = reportInputs(input);
     if (inputs.length === 0) {
       throw new MeteringError(
-        RESPONSE_METERING_ERROR_CODES.invalidMeterKey,
+        ErrorCode.INVALID_METER_KEY,
         "report([]) is empty: a batched report needs at least one measurement"
       );
     }
-    const measurements = inputs.flatMap(
-      (entry) => isUnitsOnly(entry) ? [] : [validateMeasurement(entry)]
-    );
-    const units = sumUnitsConsumed(
-      ...inputs.map(
-        (entry) => entry.unitsConsumed === void 0 ? void 0 : validateUnitsConsumed(entry.unitsConsumed)
-      )
-    );
+    const measurements = inputs.filter((entry) => !isUnitsOnly(entry)).map(validateMeasurement);
+    const units = sumUnitsConsumed(...inputs.map(validatedUnitsOf));
     for (const measurement of measurements) {
       if (!dimsEqual(measurements[0].dims, measurement.dims)) {
         throw new MeteringError(
-          RESPONSE_METERING_ERROR_CODES.invalidMeterValue,
+          ErrorCode.INVALID_METER_VALUE,
           "a batched report carries ONE dims tuple: the request receipt rates under (route, dims), so mixed dims are unratable \u2014 report each dims tuple on its own request"
         );
       }
@@ -321,6 +462,25 @@ function createReportFn(channels) {
     if (inBand) return inBand;
     return deliverPostStream(measurements, units);
   };
+}
+function postStreamFailure(result) {
+  const failure = {
+    ok: false,
+    transport: Transport.POST_STREAM,
+    reason: result.reason ?? "post-stream delivery failed"
+  };
+  if (result.code) failure.code = result.code;
+  if (result.message) failure.message = result.message;
+  if (result.status !== void 0) failure.status = result.status;
+  return failure;
+}
+function reportInputs(input) {
+  if (Array.isArray(input)) return input;
+  return [input];
+}
+function validatedUnitsOf(entry) {
+  if (entry.unitsConsumed === void 0) return void 0;
+  return validateUnitsConsumed(entry.unitsConsumed);
 }
 function rawDimsUnitsOf(measurement) {
   let total = 0;
@@ -334,26 +494,31 @@ function buildInBandPayload(request, measurements, unitsConsumed) {
       rawDimsUnits[meter] = (rawDimsUnits[meter] ?? 0) + units;
     }
   }
-  return {
+  const payload = {
     method: request.method.toUpperCase(),
-    path: request.path,
-    // A consumption-only report carries no measurement lane at all.
-    ...measurements.length > 0 ? {
-      rawDimsUnits,
-      measurementsVersion: MEASUREMENTS_VERSION,
-      measurements
-    } : {},
-    ...unitsConsumed ? { unitsConsumed } : {}
+    path: request.path
   };
+  if (measurements.length > 0) {
+    payload.rawDimsUnits = rawDimsUnits;
+    payload.measurementsVersion = MEASUREMENTS_VERSION;
+    payload.measurements = measurements;
+  }
+  if (unitsConsumed) payload.unitsConsumed = unitsConsumed;
+  return payload;
 }
 function isUnitsOnly(input) {
   return input !== null && typeof input === "object" && input.unitsConsumed !== void 0 && input.meter === void 0 && input.values === void 0 && input.dims === void 0;
 }
 function dimsEqual(left, right) {
-  const l = Object.entries(left ?? {}).sort(([a], [b]) => a < b ? -1 : 1);
-  const r = Object.entries(right ?? {}).sort(([a], [b]) => a < b ? -1 : 1);
+  const l = Object.entries(left ?? {}).sort(byKey);
+  const r = Object.entries(right ?? {}).sort(byKey);
   if (l.length !== r.length) return false;
   return l.every(([k, v], i) => r[i][0] === k && r[i][1] === v);
+}
+function byKey([a], [b]) {
+  if (a < b) return -1;
+  if (a > b) return 1;
+  return 0;
 }
 function validateMeasurement(input) {
   if (!input || typeof input !== "object") {
@@ -361,22 +526,21 @@ function validateMeasurement(input) {
       "report() requires a { meter, values } or { unitsConsumed } object"
     );
   }
-  const meter = assertKey(input.meter, "meter");
-  const values = assertValues(input.values);
-  const dims = input.dims === void 0 ? void 0 : assertDims(input.dims);
-  return {
-    meter,
-    values,
-    ...dims && Object.keys(dims).length > 0 ? { dims } : {}
+  const measurement = {
+    meter: assertKey(input.meter, "meter"),
+    values: assertValues(input.values)
   };
+  if (input.dims !== void 0) {
+    const dims = assertDims(input.dims);
+    if (Object.keys(dims).length > 0) measurement.dims = dims;
+  }
+  return measurement;
 }
 function assertValues(values) {
   if (!values || typeof values !== "object" || Array.isArray(values)) {
     throw invalidKey("report() requires a values object");
   }
-  const entries = Object.entries(values).sort(
-    ([a], [b]) => a < b ? -1 : a > b ? 1 : 0
-  );
+  const entries = Object.entries(values).sort(byKey);
   if (entries.length === 0) {
     throw invalidKey("report() requires at least one measure in values");
   }
@@ -385,7 +549,7 @@ function assertValues(values) {
     assertKey(measure, "measure");
     if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
       throw new MeteringError(
-        RESPONSE_METERING_ERROR_CODES.invalidMeterValue,
+        ErrorCode.INVALID_METER_VALUE,
         `values.${measure} must be a non-negative safe integer`
       );
     }
@@ -397,9 +561,7 @@ function assertDims(dims) {
   if (!dims || typeof dims !== "object" || Array.isArray(dims)) {
     throw invalidKey("report() dims must be an object of dimension selectors");
   }
-  const entries = Object.entries(dims).sort(
-    ([a], [b]) => a < b ? -1 : a > b ? 1 : 0
-  );
+  const entries = Object.entries(dims).sort(byKey);
   const out = {};
   for (const [dimension, value] of entries) {
     assertKey(dimension, "dimension");
@@ -421,11 +583,52 @@ function assertKey(value, label) {
   return value;
 }
 function invalidKey(message) {
-  return new MeteringError(
-    RESPONSE_METERING_ERROR_CODES.invalidMeterKey,
-    message
-  );
+  return new MeteringError(ErrorCode.INVALID_METER_KEY, message);
 }
+
+// src/runtime-types.ts
+var RUNTIME_ERROR_CODE_TO_ERROR_CODE = {
+  // Credential / token presentation faults → UNAUTHORIZED (401).
+  [RUNTIME_ERROR_CODES.missingToken]: "UNAUTHORIZED",
+  [RUNTIME_ERROR_CODES.invalidToken]: "UNAUTHORIZED",
+  // UA-6 — fail-closed signed-context requirement (mirrors contracts).
+  [RUNTIME_ERROR_CODES.contextUnverified]: "UNAUTHORIZED",
+  // Signature / key faults → UNAUTHORIZED (401, fail-closed verification).
+  [RUNTIME_ERROR_CODES.missingSignature]: "UNAUTHORIZED",
+  [RUNTIME_ERROR_CODES.malformedSignature]: "UNAUTHORIZED",
+  [RUNTIME_ERROR_CODES.unknownKeyId]: "UNAUTHORIZED",
+  [RUNTIME_ERROR_CODES.badSignature]: "UNAUTHORIZED",
+  [RUNTIME_ERROR_CODES.expiredSignature]: "UNAUTHORIZED",
+  // Replay / freshness faults → UNAUTHORIZED (401).
+  [RUNTIME_ERROR_CODES.clockSkew]: "UNAUTHORIZED",
+  [RUNTIME_ERROR_CODES.replayedNonce]: "UNAUTHORIZED",
+  // Request/route binding faults → UNAUTHORIZED (401, fail-closed).
+  [RUNTIME_ERROR_CODES.bodyHashMismatch]: "UNAUTHORIZED",
+  [RUNTIME_ERROR_CODES.routeMismatch]: "UNAUTHORIZED",
+  [RUNTIME_ERROR_CODES.environmentMismatch]: "UNAUTHORIZED",
+  [RUNTIME_ERROR_CODES.environmentUnknown]: "UNAUTHORIZED",
+  // JWKS fetch unavailable — dependency fault (still 401 to the client), but
+  // the canonical code keeps the "dependency down" semantic for callers.
+  [RUNTIME_ERROR_CODES.jwksUnavailable]: "SERVICE_UNAVAILABLE",
+  // The single non-401 (413) — oversized request body.
+  [RUNTIME_ERROR_CODES.bodyTooLarge]: "VALIDATION_ERROR",
+  // Consumer-principal wave — route subject-requirement faults → FORBIDDEN (403).
+  [RUNTIME_ERROR_CODES.memberSubjectRequired]: "FORBIDDEN",
+  [RUNTIME_ERROR_CODES.serviceSubjectRequired]: "FORBIDDEN",
+  // A visible route whose surface set excludes the caller → 403.
+  [RUNTIME_ERROR_CODES.surfaceNotAllowed]: "FORBIDDEN"
+};
+var HTTP_HEADER_NAMES = {
+  accept: "accept",
+  allow: "allow",
+  authorization: "authorization",
+  contentLength: "content-length",
+  contentType: "content-type",
+  retryAfter: "retry-after"
+};
+var JSON_CONTENT_TYPE = "application/json";
+var BEARER_PREFIX = "Bearer ";
+var MAX_BODY_BYTES = 10 * 1024 * 1024;
 
 // src/core/deadline.ts
 var DEADLINE_MS = {
@@ -455,7 +658,10 @@ var DeadlineExceededError = class extends Error {
 async function fetchWithDeadline(fetchImpl, input, init, operation, options = {}) {
   const timeoutMs = options.timeoutMs ?? DEADLINE_MS[operation];
   const timeout = AbortSignal.timeout(timeoutMs);
-  const signal = options.callerSignal ? AbortSignal.any([options.callerSignal, timeout]) : timeout;
+  let signal = timeout;
+  if (options.callerSignal) {
+    signal = AbortSignal.any([options.callerSignal, timeout]);
+  }
   try {
     return await fetchImpl(input, { ...init, signal });
   } catch (cause) {
@@ -474,11 +680,14 @@ function trimTrailingSlashes(value) {
 
 // src/core/post-stream-usage.ts
 var METER_KEY_RE = /^[a-z0-9_]{1,64}$/;
+function deliveryErrorMessage(status, code, platformMessage) {
+  if (!code) return `metering endpoint returned ${status}`;
+  if (!platformMessage) return `metering endpoint returned ${status} ${code}`;
+  return `metering endpoint returned ${status} ${code}: ${platformMessage}`;
+}
 var PostStreamDeliveryError = class extends Error {
   constructor(status, code, platformMessage) {
-    super(
-      code ? `metering endpoint returned ${status} ${code}` + (platformMessage ? `: ${platformMessage}` : "") : `metering endpoint returned ${status}`
-    );
+    super(deliveryErrorMessage(status, code, platformMessage));
     this.status = status;
     this.code = code;
     this.platformMessage = platformMessage;
@@ -512,7 +721,7 @@ var PostStreamUsageClient = class {
       if (!this.config.enabled) throw new Error("metering is not enabled");
       if (!input.requestId) throw new Error("requestId is required");
       if (!input.subscriptionId) throw new Error("subscriptionId is required");
-      const unsigned = {
+      const event = {
         requestId: input.requestId,
         subscriptionId: input.subscriptionId,
         nonce: this.newNonce(),
@@ -521,13 +730,20 @@ var PostStreamUsageClient = class {
         // (the billed lane), so its keys must be in scope regardless of
         // whether the measurement lane is also present; `measurements[].meter`
         // is scoped in validateMeasurements below.
-        meters: validateAndSortUsage(input.meters, "meters", this.config, true),
-        ...input.unitsConsumed ? { unitsConsumed: validateUnitsConsumed(input.unitsConsumed) } : {},
-        ...input.measureContext ? { measureContext: input.measureContext } : {},
-        ...input.measurementsVersion !== void 0 ? { measurementsVersion: input.measurementsVersion } : {},
-        ...input.measurements ? { measurements: this.validateMeasurements(input.measurements) } : {}
+        meters: validateAndSortUsage(input.meters, "meters", this.config, true)
       };
-      const event = unsigned;
+      if (input.unitsConsumed) {
+        event.unitsConsumed = validateUnitsConsumed(input.unitsConsumed);
+      }
+      if (input.measureContext) {
+        event.measureContext = input.measureContext;
+      }
+      if (input.measurementsVersion !== void 0) {
+        event.measurementsVersion = input.measurementsVersion;
+      }
+      if (input.measurements) {
+        event.measurements = this.validateMeasurements(input.measurements);
+      }
       const body = JSON.stringify(event);
       const headerSignature = await signPayload(body, this.config.credential);
       for (let attempt = 0; ; attempt += 1) {
@@ -539,9 +755,9 @@ var PostStreamUsageClient = class {
             {
               method: "POST",
               headers: {
-                authorization: `Bearer ${this.config.credential}`,
-                "content-type": "application/json",
-                accept: "application/json",
+                [HTTP_HEADER_NAMES.authorization]: `${BEARER_PREFIX}${this.config.credential}`,
+                [HTTP_HEADER_NAMES.contentType]: JSON_CONTENT_TYPE,
+                [HTTP_HEADER_NAMES.accept]: JSON_CONTENT_TYPE,
                 [RUNTIME_RESPONSE_METERING_CONTRACT.headers.signature]: headerSignature
               },
               body
@@ -560,11 +776,14 @@ var PostStreamUsageClient = class {
         }
         if (response.ok) return { ok: true };
         const platformError = await readPlatformError(response);
-        const delayMs = isRetryableStatus(response.status) ? this.retryDelayForAttempt(
-          this.retryDelaysMs,
-          attempt,
-          retryAfterMs(response.headers)
-        ) : null;
+        let delayMs = null;
+        if (isRetryableStatus(response.status)) {
+          delayMs = this.retryDelayForAttempt(
+            this.retryDelaysMs,
+            attempt,
+            retryAfterMs(response.headers)
+          );
+        }
         if (delayMs === null) {
           throw new PostStreamDeliveryError(
             response.status,
@@ -575,16 +794,18 @@ var PostStreamUsageClient = class {
         await this.sleep(delayMs);
       }
     } catch (error) {
-      const reason = error instanceof Error ? error.message : String(error);
+      let reason = String(error);
+      if (error instanceof Error) reason = error.message;
       this.logger(`post-stream usage report skipped: ${reason}`);
       if (error instanceof PostStreamDeliveryError) {
-        return {
+        const failure = {
           ok: false,
           reason,
-          status: error.status,
-          ...error.code ? { code: error.code } : {},
-          ...error.platformMessage ? { message: error.platformMessage } : {}
+          status: error.status
         };
+        if (error.code) failure.code = error.code;
+        if (error.platformMessage) failure.message = error.platformMessage;
+        return failure;
       }
       return { ok: false, reason };
     }
@@ -618,10 +839,14 @@ var PostStreamUsageClient = class {
 async function readPlatformError(response) {
   try {
     const body = await response.json();
-    return {
-      ...typeof body.error?.code === "string" ? { code: body.error.code } : {},
-      ...typeof body.error?.message === "string" ? { message: body.error.message } : {}
-    };
+    const platformError = {};
+    if (typeof body.error?.code === "string") {
+      platformError.code = body.error.code;
+    }
+    if (typeof body.error?.message === "string") {
+      platformError.message = body.error.message;
+    }
+    return platformError;
   } catch {
     return {};
   }
@@ -630,7 +855,7 @@ function isRetryableStatus(status) {
   return status === 429 || status >= 500 && status <= 599;
 }
 function retryAfterMs(headers) {
-  const raw = headers.get("retry-after");
+  const raw = headers.get(HTTP_HEADER_NAMES.retryAfter);
   if (!raw) return null;
   const seconds = Number(raw);
   if (Number.isFinite(seconds) && seconds >= 0) return seconds * 1e3;
@@ -642,9 +867,7 @@ function sleep(delayMs) {
   return new Promise((resolve) => setTimeout(resolve, delayMs));
 }
 function validateAndSortUsage(usage, label, config, enforceMeterScope) {
-  const entries = Object.entries(usage).sort(
-    ([a], [b]) => a < b ? -1 : a > b ? 1 : 0
-  );
+  const entries = Object.entries(usage).sort(([a], [b]) => compareKeys2(a, b));
   for (const [meter, qty] of entries) {
     if (!METER_KEY_RE.test(meter)) {
       throw new Error(
@@ -669,6 +892,11 @@ function resolveEndpoint(endpoint, coreUrl) {
   if (/^https?:\/\//.test(endpoint)) return endpoint;
   if (!coreUrl) return endpoint;
   return `${trimTrailingSlashes(coreUrl)}${endpoint}`;
+}
+function compareKeys2(a, b) {
+  if (a < b) return -1;
+  if (a > b) return 1;
+  return 0;
 }
 export {
   PostStreamUsageClient,

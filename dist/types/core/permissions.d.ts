@@ -1,39 +1,4 @@
 import type { FartherShoreSignedContext } from "./verifyContext.js";
-/**
- * Thrown by {@link requirePermission} when the caller lacks a permission. Its
- * `code` is `permission_denied`, its `status` is `403`, and
- * `requiredPermission` names the missing key.
- *
- * `fs.handler()` turns it into `403 { error: "permission_denied" }` for you.
- *
- * @example
- * ```ts
- * import {
- *   FartherShorePermissionError,
- *   requirePermission,
- *   type FartherShoreContext,
- * } from "@farthershore/backend";
- *
- * declare const ctx: FartherShoreContext;
- *
- * try {
- *   requirePermission(ctx, "billing:write");
- * } catch (error) {
- *   if (error instanceof FartherShorePermissionError) {
- *     console.warn(`missing ${error.requiredPermission}`);
- *   }
- * }
- * ```
- *
- * @category Errors
- */
-export declare class FartherShorePermissionError extends Error {
-    readonly code = "permission_denied";
-    readonly status = 403;
-    /** The permission key that was required but not held. */
-    readonly requiredPermission: string;
-    constructor(requiredPermission: string, message?: string);
-}
 /** HTTP verbs that require the route's `:read` permission. Other verbs
  * and the wildcard `*` require its `:write` permission. */
 export declare const READ_METHODS: ReadonlySet<string>;
@@ -132,8 +97,11 @@ export interface PermissionCarrier {
  * app.get(
  *   "/v1/widgets/featured",
  *   fs.handler((ctx, req, res) => {
- *     const canSeeCost = hasPermission(ctx, "widgets:cost");
- *     res.json({ id: "w_1", ...(canSeeCost ? { cost: 42 } : {}) });
+ *     const widget: { id: string; cost?: number } = { id: "w_1" };
+ *     if (hasPermission(ctx, "widgets:cost")) {
+ *       widget.cost = 42;
+ *     }
+ *     res.json(widget);
  *   }),
  * );
  * ```

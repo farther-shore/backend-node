@@ -1,11 +1,8 @@
-/** The response-metering fault codes carried by {@link MeteringError}. */
-export declare const RESPONSE_METERING_ERROR_CODES: {
-    readonly missingToken: "missing_token";
-    readonly invalidMeterKey: "invalid_meter_key";
-    readonly invalidMeterValue: "invalid_meter_value";
-    readonly invalidUnitsConsumed: "invalid_units_consumed";
-};
-export type ResponseMeteringErrorCode = (typeof RESPONSE_METERING_ERROR_CODES)[keyof typeof RESPONSE_METERING_ERROR_CODES];
+import { RUNTIME_RESPONSE_METERING_CONTRACT } from "./generated/runtime-contract.js";
+import { FartherShoreError } from "./core/errors.js";
+import { type Logger } from "./core/logger.js";
+/** The codes a {@link MeteringError} carries. */
+export type MeteringErrorCode = (typeof RUNTIME_RESPONSE_METERING_CONTRACT.errors)[keyof typeof RUNTIME_RESPONSE_METERING_CONTRACT.errors];
 /**
  * The signed response-metering payload. `computeMeteringHeaders` accepts one of
  * these directly, so a non-Express / non-Fetch handler (or a Python/Go backend
@@ -45,7 +42,7 @@ export type ResponseMeteringUsagePayload = {
 export type MeteringHeaders = Record<string, string>;
 /** Options for {@link computeMeteringHeaders}. */
 export type ComputeMeteringOptions = {
-    /** Secret key to sign with. Defaults to `FS_SECRET_KEY` from `env` or `process.env`. */
+    /** Secret key to sign with. Defaults to the secret key environment variable from `env`, then from the process. */
     token?: string;
     /** Environment variables to read the token from instead of `process.env`. */
     env?: Record<string, string | undefined>;
@@ -56,6 +53,8 @@ export type ComputeMeteringOptions = {
      * — e.g. no token. The endpoint is never broken; usage is simply not metered.
      */
     onSkip?: (reason: string) => void;
+    /** Where a skip is logged when there is no `onSkip`. Defaults to `console.warn`. */
+    logger?: Logger;
 };
 export type DevMeteringHooks = {
     /** Ephemeral token used when no real token is configured (dev only). */
@@ -68,7 +67,6 @@ export type DevMeteringHooks = {
 export declare const METERING_PAYLOAD_HEADER: "x-fs-metering";
 export declare const METERING_SIGNATURE_HEADER: "x-fs-metering-sig";
 export declare const METERING_TOKEN_HEADER: "x-fs-metering-token";
-export declare const DEFAULT_TOKEN_ENV: "FS_SECRET_KEY";
 /**
  * Thrown by `ctx.report()` when a measurement is malformed, so a bad report
  * fails loudly instead of going unbilled. Its `code` is `invalid_meter_key`,
@@ -95,9 +93,9 @@ export declare const DEFAULT_TOKEN_ENV: "FS_SECRET_KEY";
  *
  * @category Errors
  */
-export declare class MeteringError extends Error {
-    readonly code: ResponseMeteringErrorCode;
-    constructor(code: ResponseMeteringErrorCode, message: string);
+export declare class MeteringError extends FartherShoreError {
+    readonly code: MeteringErrorCode;
+    constructor(code: MeteringErrorCode, message: string);
 }
 /**
  * Computes the signed usage headers for a response as a plain name-to-value

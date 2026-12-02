@@ -1,3 +1,4 @@
+import { FartherShoreError } from "../core/errors.js";
 /**
  * Returns whether `NODE_ENV` is `production` (ignoring case and surrounding
  * whitespace). The testing tools use it to refuse to run in production.
@@ -35,7 +36,7 @@ export declare function isProductionEnv(env?: Record<string, string | undefined>
  *
  * @category Errors
  */
-export declare class DevModeInProductionError extends Error {
+export declare class DevModeInProductionError extends FartherShoreError {
     constructor(context: string);
 }
 /**

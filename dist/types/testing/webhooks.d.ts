@@ -1,6 +1,7 @@
-import type { RuntimeRequestEnvironment } from "../runtime-types.js";
-import type { WebhookEnvelope, WebhookEnvelopeType, WebhookEventData } from "../webhooks/types.js";
-export interface SignWebhookForTestingInput<T extends WebhookEnvelopeType> {
+import { type WebhookEventType } from "../core/vocabulary.js";
+import { type RuntimeRequestEnvironment } from "../runtime-types.js";
+import type { WebhookEnvelope, WebhookEventData } from "../webhooks/types.js";
+export interface SignWebhookForTestingInput<T extends WebhookEventType> {
     /** The endpoint secret(s) the receiver is configured with (current first). */
     secret: string | readonly string[];
     /** The event type, such as `"subscription.created"`. */
@@ -22,7 +23,7 @@ export interface SignWebhookForTestingInput<T extends WebhookEnvelopeType> {
     /** Signing timestamp (unix seconds); defaults to now. */
     timestamp?: number;
 }
-export interface SignedTestWebhook<T extends WebhookEnvelopeType> {
+export interface SignedTestWebhook<T extends WebhookEventType> {
     envelope: WebhookEnvelope<T>;
     /** The exact bytes to POST. */
     body: string;
@@ -42,7 +43,7 @@ export interface SignedTestWebhook<T extends WebhookEnvelopeType> {
  *
  * @example
  * ```ts
- * import { createWebhookHandler } from "@farthershore/backend/webhooks";
+ * import { WebhookEventType, createWebhookHandler } from "@farthershore/backend/webhooks";
  * import { signWebhookForTesting } from "@farthershore/backend/testing";
  *
  * declare const secret: string; // an fswh_ test secret
@@ -50,12 +51,12 @@ export interface SignedTestWebhook<T extends WebhookEnvelopeType> {
  * const received: string[] = [];
  * const webhooks = createWebhookHandler({
  *   secret,
- *   on: { "subscription.created": (event) => void received.push(event.id) },
+ *   on: { [WebhookEventType.SUBSCRIPTION_CREATED]: (event) => void received.push(event.id) },
  * });
  *
  * const delivery = signWebhookForTesting({
  *   secret,
- *   type: "subscription.created",
+ *   type: WebhookEventType.SUBSCRIPTION_CREATED,
  *   data: { subscriptionId: "sub_123" },
  * });
  * const res = await webhooks.fetch(delivery.request());
@@ -64,4 +65,4 @@ export interface SignedTestWebhook<T extends WebhookEnvelopeType> {
  *
  * @category Testing
  */
-export declare function signWebhookForTesting<T extends WebhookEnvelopeType>(input: SignWebhookForTestingInput<T>): SignedTestWebhook<T>;
+export declare function signWebhookForTesting<T extends WebhookEventType>(input: SignWebhookForTestingInput<T>): SignedTestWebhook<T>;

@@ -1,4 +1,5 @@
 import type { RuntimeErrorCode } from "./generated/runtime-contract.js";
+import type { EnvironmentKind } from "./core/vocabulary.js";
 export type { RuntimeErrorCode } from "./generated/runtime-contract.js";
 /**
  * C-1 — the machine-readable limit descriptor on a limit-deny body. A backend
@@ -120,19 +121,18 @@ export declare const RUNTIME_ERROR_CODE_TO_ERROR_CODE: Record<RuntimeErrorCode, 
  *
  * @example
  * ```ts
- * import { FartherShoreError, runtimeErrorToErrorCode } from "@farthershore/backend";
+ * import { ErrorCode, FartherShoreError, runtimeErrorToErrorCode } from "@farthershore/backend";
  *
  * declare const error: FartherShoreError;
  *
- * runtimeErrorToErrorCode("bad_signature"); // "UNAUTHORIZED"
- * runtimeErrorToErrorCode("surface_not_allowed"); // "FORBIDDEN"
+ * runtimeErrorToErrorCode(ErrorCode.BAD_SIGNATURE); // "UNAUTHORIZED"
+ * runtimeErrorToErrorCode(ErrorCode.SURFACE_NOT_ALLOWED); // "FORBIDDEN"
  * const category = runtimeErrorToErrorCode(error.code);
  * ```
  *
  * @category Errors
  */
 export declare function runtimeErrorToErrorCode(code: string): RuntimeMappedErrorCode;
-export declare const FS_SECRET_KEY_ENV: "FS_SECRET_KEY";
 export declare const SECRET_KEY_PREFIXES: {
     readonly live: "fsrt_live_";
     readonly test: "fsrt_test_";
@@ -153,6 +153,46 @@ export declare const RUNTIME_HEADER_NAMES: {
     readonly bodyHash: "x-fs-body-hash";
 };
 export type RuntimeHeaderName = (typeof RUNTIME_HEADER_NAMES)[keyof typeof RUNTIME_HEADER_NAMES];
+/** The prefix of every Farther Shore header on a request or response. */
+export declare const FS_HEADER_PREFIX = "x-fs-";
+/** The signed caller context (`X-Fs-Context`), bound into the signature. */
+export declare const CONTEXT_HEADER = "x-fs-context";
+/** Standard Webhooks headers plus our convenience event-type header. */
+export declare const WEBHOOK_HEADER_NAMES: {
+    readonly id: "webhook-id";
+    readonly timestamp: "webhook-timestamp";
+    readonly signature: "webhook-signature";
+    readonly event: "x-fs-webhook-event";
+};
+/** Standard HTTP headers the SDK reads or writes. */
+export declare const HTTP_HEADER_NAMES: {
+    readonly accept: "accept";
+    readonly allow: "allow";
+    readonly authorization: "authorization";
+    readonly contentLength: "content-length";
+    readonly contentType: "content-type";
+    readonly retryAfter: "retry-after";
+};
+/** The content type of every JSON body the SDK sends. */
+export declare const JSON_CONTENT_TYPE = "application/json";
+/** The scheme of the `authorization` header the SDK sends. */
+export declare const BEARER_PREFIX = "Bearer ";
+/** How fresh the cached verification key set is (see `JwksClient`). */
+export declare const JWKS_CACHE_STATES: {
+    readonly fresh: "fresh";
+    readonly softStale: "soft_stale";
+    readonly hardStale: "hard_stale";
+    readonly cold: "cold";
+};
+/** Platform paths, relative to the API URL. */
+export declare const RUNTIME_PATHS: {
+    readonly bootstrap: "/v1/runtime/bootstrap";
+    readonly health: "/v1/runtime/health";
+    readonly drift: "/v1/runtime/drift";
+    readonly webhookSecrets: "/v1/runtime/webhook-secrets";
+    readonly jwks: "/.well-known/jwks.json";
+    readonly meteringEvents: "/v1/metering/events";
+};
 /** Mirrors SERVICE_JWT_CLOCK_SKEW_SECONDS — the per-request signer reuses the
  * same Ed25519/JWKS infra so the skew allowance is kept identical. */
 export declare const RUNTIME_CLOCK_SKEW_SECONDS = 5;
@@ -258,7 +298,7 @@ export type RuntimeEnvironmentLabel = {
     id: string | null;
     slug: string;
     name: string;
-    kind: "production" | "preview";
+    kind: EnvironmentKind;
     branch: string | null;
 };
 export type RuntimeRequestEnvironment = RuntimeEnvironmentLabel & {

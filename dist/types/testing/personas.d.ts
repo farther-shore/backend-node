@@ -154,7 +154,7 @@ export type PersonaRequest = {
  *   mode: "simulated",
  * });
  *
- * const res = await client.asPersona("member").fetch("http://localhost:3000/v1/widgets");
+ * const res = await client.asPersona("admin").fetch("http://localhost:3000/v1/widgets");
  * ```
  *
  * @category Testing

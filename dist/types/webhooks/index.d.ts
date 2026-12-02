@@ -1,6 +1,7 @@
-import { WEBHOOK_EVENT_HEADER, WEBHOOK_EVENT_NAMES, WEBHOOK_ID_HEADER, WEBHOOK_SECRET_PREFIX, WEBHOOK_SIGNATURE_HEADER, WEBHOOK_TEST_EVENT, WEBHOOK_TIMESTAMP_HEADER, WEBHOOK_TIMESTAMP_TOLERANCE_SECONDS, type VerifyWebhookInput, type WebhookEnvelope, type WebhookEnvelopeType, type WebhookEventData, type WebhookEventName, type WebhookVerifyFailure, type WebhookVerifyResult } from "./types.js";
-export { WEBHOOK_EVENT_HEADER, WEBHOOK_EVENT_NAMES, WEBHOOK_ID_HEADER, WEBHOOK_SECRET_PREFIX, WEBHOOK_SIGNATURE_HEADER, WEBHOOK_TEST_EVENT, WEBHOOK_TIMESTAMP_HEADER, WEBHOOK_TIMESTAMP_TOLERANCE_SECONDS, };
-export type { VerifyWebhookInput, WebhookEnvelope, WebhookEnvelopeType, WebhookEventData, WebhookEventName, WebhookVerifyFailure, WebhookVerifyResult, };
+import { WEBHOOK_EVENT_HEADER, WEBHOOK_EVENT_NAMES, WEBHOOK_ID_HEADER, WEBHOOK_SECRET_PREFIX, WEBHOOK_SIGNATURE_HEADER, WEBHOOK_TIMESTAMP_HEADER, WEBHOOK_TIMESTAMP_TOLERANCE_SECONDS, type VerifyWebhookInput, type WebhookEnvelope, type WebhookEventData, type WebhookEventName, type WebhookVerifyResult } from "./types.js";
+import { ErrorCode, WebhookClaimState, WebhookEventType, WebhookOutcome, WebhookVerificationReason } from "../core/vocabulary.js";
+export { ErrorCode, WEBHOOK_EVENT_HEADER, WEBHOOK_EVENT_NAMES, WEBHOOK_ID_HEADER, WEBHOOK_SECRET_PREFIX, WEBHOOK_SIGNATURE_HEADER, WEBHOOK_TIMESTAMP_HEADER, WEBHOOK_TIMESTAMP_TOLERANCE_SECONDS, WebhookClaimState, WebhookEventType, WebhookOutcome, WebhookVerificationReason, };
+export type { VerifyWebhookInput, WebhookEnvelope, WebhookEventData, WebhookEventName, WebhookVerifyResult, };
 /**
  * Checks one webhook delivery's signature and timestamp. This is the
  * low-level check; {@link createWebhookHandler} adds deduplication, parsing,
@@ -20,12 +21,14 @@ export type { VerifyWebhookInput, WebhookEnvelope, WebhookEnvelopeType, WebhookE
  * ```ts
  * import { verifyWebhook } from "@farthershore/backend/webhooks";
  *
+ * declare const webhookSecret: string; // the endpoint's fswh_ signing secret
+ *
  * export async function POST(request: Request): Promise<Response> {
  *   const body = await request.text();
  *   const result = verifyWebhook({
  *     body,
  *     headers: request.headers,
- *     secrets: [process.env.FS_WEBHOOK_SECRET!],
+ *     secrets: [webhookSecret],
  *   });
  *   if (!result.ok) {
  *     return Response.json({ error: result.reason }, { status: 401 });
@@ -40,27 +43,26 @@ export type { VerifyWebhookInput, WebhookEnvelope, WebhookEnvelopeType, WebhookE
  */
 export declare function verifyWebhook(input: VerifyWebhookInput): WebhookVerifyResult;
 /**
- * Returns whether a value is an event type this SDK knows, such as
- * `"subscription.created"` or `"webhook.test"`. Use it to narrow an event's
- * `type` before handling it.
+ * Returns whether a value is a {@link WebhookEventType} this SDK knows. Use it
+ * to narrow an event's `type` before handling it.
  *
  * @param value Any value, typically a parsed delivery's `type`.
  * @returns `true` when `value` is a known event type.
  *
  * @example
  * ```ts
- * import { isWebhookEnvelopeType } from "@farthershore/backend/webhooks";
+ * import { isWebhookEventType } from "@farthershore/backend/webhooks";
  *
  * declare const event: { type: string };
  *
- * if (!isWebhookEnvelopeType(event.type)) {
+ * if (!isWebhookEventType(event.type)) {
  *   console.log(`ignoring newer event type ${event.type}`);
  * }
  * ```
  *
  * @category Webhooks
  */
-export declare function isWebhookEnvelopeType(value: unknown): value is WebhookEnvelopeType;
+export declare function isWebhookEventType(value: unknown): value is WebhookEventType;
 /**
  * The delivery a handler is running for. `webhookId` is the `webhook-id`
  * header (equal to the envelope's `id`): the same value on every retry and
@@ -73,34 +75,44 @@ export interface WebhookDelivery {
     /** When this attempt was signed (the verified `webhook-timestamp`). */
     signedAt: Date;
 }
-export type WebhookEventHandler<T extends WebhookEnvelopeType> = (event: WebhookEnvelope<T>, delivery: WebhookDelivery) => void | Promise<void>;
+export type WebhookEventHandler<T extends WebhookEventType> = (event: WebhookEnvelope<T>, delivery: WebhookDelivery) => void | Promise<void>;
 export type WebhookHandlers = {
-    [T in WebhookEnvelopeType]?: WebhookEventHandler<T>;
+    [T in WebhookEventType]?: WebhookEventHandler<T>;
 };
-/** Why a delivery was rejected (401 / 400) — surfaced through `onRejected`. */
+/** Why a delivery was rejected (401 / 400 / 413) — surfaced through `onRejected`. */
 export type WebhookRejection = {
-    reason: WebhookVerifyFailure;
+    reason: WebhookVerificationReason;
 } | {
-    reason: "invalid_json";
+    reason: typeof ErrorCode.INVALID_JSON;
 } | {
-    reason: "invalid_envelope";
+    reason: typeof ErrorCode.INVALID_ENVELOPE;
     detail: string;
 } | {
-    reason: "payload_too_large";
+    reason: typeof ErrorCode.RAW_BODY_UNAVAILABLE;
+    detail: string;
+} | {
+    reason: typeof ErrorCode.PAYLOAD_TOO_LARGE;
     limitBytes: number;
 };
-/**
- * The outcome of {@link WebhookNonceStore.claim} — the optional, builder-owned
- * delivery-id store. See {@link WebhookNonceStore}.
- */
-export type WebhookClaimOutcome = "fresh" | "in_flight" | "processed" | "saturated";
-/** The result of `claim`. A `token` is present ONLY for a "fresh" claim — it
+/** The result of `claim`. A `token` is present ONLY for a fresh claim — it
  * identifies THIS lease so `settle` cannot act on a lease that has since been
  * reclaimed by another delivery (see {@link WebhookNonceStore}). */
 export interface WebhookClaim {
-    outcome: WebhookClaimOutcome;
+    outcome: WebhookClaimState;
     token?: string;
 }
+/**
+ * How a delivery-id store settles a fresh claim: keep the id as processed, or
+ * release the claim so the platform's retry runs the handler again.
+ *
+ * @category Webhooks
+ */
+export declare const WebhookSettlement: {
+    readonly PROCESSED: "processed";
+    readonly RELEASE: "release";
+};
+/** One of the {@link WebhookSettlement} values. @category Webhooks */
+export type WebhookSettlement = (typeof WebhookSettlement)[keyof typeof WebhookSettlement];
 /**
  * Delivery-id store protocol — an ATOMIC, OWNERSHIP-FENCED claim/settle lease.
  *
@@ -143,7 +155,7 @@ export interface WebhookClaim {
  */
 export interface WebhookNonceStore {
     claim(id: string): WebhookClaim | Promise<WebhookClaim>;
-    settle(id: string, token: string, outcome: "processed" | "release"): void | Promise<void>;
+    settle(id: string, token: string, outcome: WebhookSettlement): void | Promise<void>;
 }
 export interface CreateWebhookHandlerOptions {
     /** The endpoint's signing secret (`fswh_…`). */
@@ -191,47 +203,45 @@ export interface CreateWebhookHandlerOptions {
 }
 /** Default cap on a delivery body. Platform envelopes are a few KiB. */
 export declare const WEBHOOK_MAX_BODY_BYTES: number;
+/** The `kind` of a {@link WebhookHandleOutcome} whose delivery was refused. */
+export declare const WEBHOOK_REJECTED = "rejected";
 export type WebhookHandleOutcome = {
     status: 200;
-    kind: "handled";
+    kind: typeof WebhookOutcome.HANDLED;
     id: string;
-    type: WebhookEnvelopeType;
+    type: WebhookEventType;
 } | {
     status: 200;
-    kind: "ignored";
+    kind: typeof WebhookOutcome.IGNORED;
     id: string;
-    type: WebhookEnvelopeType;
+    type: WebhookEventType;
 } | {
     status: 200;
-    kind: "unknown_type";
+    kind: typeof WebhookOutcome.UNKNOWN_TYPE;
     id: string;
     type: string;
 } | {
     status: 200;
-    kind: "duplicate";
+    kind: typeof WebhookOutcome.DUPLICATE;
     id: string;
     type: string;
 } | {
-    status: 400 | 401;
-    kind: "rejected";
-    rejection: WebhookRejection;
-} | {
-    status: 413;
-    kind: "rejected";
+    status: 400 | 401 | 413;
+    kind: typeof WEBHOOK_REJECTED;
     rejection: WebhookRejection;
 } | {
     status: 503;
-    kind: "store_unavailable";
+    kind: typeof ErrorCode.STORE_UNAVAILABLE;
     id: string;
     type: string;
 } | {
     status: 503;
-    kind: "in_flight";
+    kind: typeof ErrorCode.IN_FLIGHT;
     id: string;
     type: string;
 } | {
     status: 500;
-    kind: "handler_error";
+    kind: typeof ErrorCode.HANDLER_ERROR;
     id: string;
     type: string;
     error: unknown;
@@ -281,15 +291,18 @@ export interface WebhookHandler {
  * ```ts
  * import { readBoundedRequestBody, verifyWebhook } from "@farthershore/backend/webhooks";
  *
+ * declare const webhookSecret: string; // the endpoint's fswh_ signing secret
+ *
  * export async function POST(request: Request): Promise<Response> {
  *   const body = await readBoundedRequestBody(request, 64 * 1024);
  *   if (body === null) return new Response("too large", { status: 413 });
  *   const result = verifyWebhook({
  *     body,
  *     headers: request.headers,
- *     secrets: [process.env.FS_WEBHOOK_SECRET!],
+ *     secrets: [webhookSecret],
  *   });
- *   return new Response(null, { status: result.ok ? 200 : 401 });
+ *   if (!result.ok) return new Response(null, { status: 401 });
+ *   return new Response(null, { status: 200 });
  * }
  * ```
  *
@@ -329,16 +342,21 @@ export declare function readBoundedRequestBody(request: Request, limit: number):
  * @example Express
  * ```ts
  * import express from "express";
- * import { createWebhookHandler } from "@farthershore/backend/webhooks";
+ * import {
+ *   WebhookEventType,
+ *   createWebhookHandler,
+ * } from "@farthershore/backend/webhooks";
+ *
+ * declare const webhookSecret: string; // the endpoint's fswh_ signing secret
  *
  * const app = express();
  * const webhooks = createWebhookHandler({
- *   secret: process.env.FS_WEBHOOK_SECRET!,
+ *   secret: webhookSecret,
  *   on: {
- *     "subscription.created": async (event) => {
+ *     [WebhookEventType.SUBSCRIPTION_CREATED]: async (event) => {
  *       console.log("provision", event.data.subscriptionId, event.businessId);
  *     },
- *     "payment.failed": async (event) => {
+ *     [WebhookEventType.PAYMENT_FAILED]: async (event) => {
  *       console.log("flag account", event.data.subscriptionId);
  *     },
  *   },
@@ -354,12 +372,18 @@ export declare function readBoundedRequestBody(request: Request, limit: number):
  *
  * @example Fetch-style route handler
  * ```ts
- * import { createWebhookHandler } from "@farthershore/backend/webhooks";
+ * import {
+ *   WebhookEventType,
+ *   createWebhookHandler,
+ * } from "@farthershore/backend/webhooks";
+ *
+ * declare const currentSecret: string;
+ * declare const previousSecret: string; // while you roll a rotation
  *
  * const webhooks = createWebhookHandler({
- *   secrets: [process.env.FS_WEBHOOK_SECRET!, process.env.FS_WEBHOOK_SECRET_PREVIOUS!],
+ *   secrets: [currentSecret, previousSecret],
  *   on: {
- *     "subscription.canceled": (event) => {
+ *     [WebhookEventType.SUBSCRIPTION_CANCELED]: (event) => {
  *       console.log("deprovision", event.data.subscriptionId);
  *     },
  *   },
@@ -372,7 +396,15 @@ export declare function readBoundedRequestBody(request: Request, limit: number):
  * @category Webhooks
  */
 export declare function createWebhookHandler(options: CreateWebhookHandlerOptions): WebhookHandler;
-export type DataFieldKind = "string" | "number" | "string|null" | "number|null" | "string[]";
+/** The runtime type of one typed `data` field. */
+export declare const DataFieldKind: {
+    readonly STRING: "string";
+    readonly NUMBER: "number";
+    readonly STRING_OR_NULL: "string|null";
+    readonly NUMBER_OR_NULL: "number|null";
+    readonly STRING_ARRAY: "string[]";
+};
+export type DataFieldKind = (typeof DataFieldKind)[keyof typeof DataFieldKind];
 /**
  * Runtime mirror of the typed keys in `WebhookEventData` (types.ts). Kept
  * SDK-local (no zod in the published bundle) and pinned field-by-field to the
@@ -381,4 +413,4 @@ export type DataFieldKind = "string" | "number" | "string|null" | "number|null" 
  * a legitimately-signed delivery, so the pin proves each kind matches the zod
  * field's null/type behavior. Exported solely so that pin can read it.
  */
-export declare const DATA_FIELD_TYPES: Record<Exclude<WebhookEnvelopeType, "webhook.test">, Record<string, DataFieldKind>>;
+export declare const DATA_FIELD_TYPES: Record<WebhookEventName, Record<string, DataFieldKind>>;

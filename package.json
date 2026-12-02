@@ -1,6 +1,6 @@
 {
   "name": "@farthershore/backend",
-  "version": "0.30.0",
+  "version": "0.31.0",
   "description": "Farther Shore backend SDK for builder upstreams: signed response usage, fail-closed gateway request verification, first-class webhook consumption, health, and lifecycle from FS_SECRET_KEY",
   "type": "module",
   "main": "./dist/index.js",

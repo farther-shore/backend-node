@@ -1,4 +1,4 @@
-import type { RuntimeHealthReport } from "../runtime-types.js";
+import { type RuntimeHealthReport } from "../runtime-types.js";
 export type HealthStatus = "starting" | "ready" | "degraded" | "stopping";
 /** The runtime state a health report is built from. */
 export type HealthSnapshot = {
@@ -68,7 +68,7 @@ export type HeartbeatOptions = {
  *
  * const ok = await reportHealth({
  *   secretKey: process.env.FS_SECRET_KEY!,
- *   coreUrl: process.env.FS_CORE_URL!,
+ *   coreUrl: "https://core.farthershore.com",
  *   status: "degraded",
  *   instanceId: "replica-1",
  * });

@@ -1,6 +1,7 @@
 import { FartherShore } from "../core/runtime.js";
 import { createExpressHandler, type ExpressMiddleware, type MiddlewareOptions } from "../adapters/express.js";
 import { type PermissionCarrier } from "../core/permissions.js";
+import { type Logger } from "../core/logger.js";
 import { type DevGateway } from "./devGateway.js";
 import { DevUsageSink } from "./usageSink.js";
 import { DevTraceSink, type DevMode } from "./traceSink.js";
@@ -56,6 +57,8 @@ export type CreateDevRuntimeOptions = {
     appFetch?: typeof fetch;
     /** Reuse a fixed key set (cross-process). Defaults to a fresh ephemeral set. */
     keys?: DevSignerKeys;
+    /** Where the runtime writes its warnings. Defaults to `console.warn`. */
+    logger?: Logger;
 };
 /** The dev harness returned by `createDevRuntime` and attached as `fs.dev`. */
 export type DevRuntime = {
@@ -93,8 +96,8 @@ export type DevRuntime = {
  * @returns The dev runtime: `fs`, `asPersona(name)`, `usage`, `trace`,
  *   `authz`, `middleware()`, and `reset()`.
  * @throws {DevModeInProductionError} When `NODE_ENV=production`.
- * @throws {Error} When an untyped caller passes a mode other than `simulated`,
- *   including the retired `passthrough` mode.
+ * @throws {FartherShoreError} `invalid_configuration` when an untyped caller
+ *   passes a mode other than `simulated`.
  *
  * @example Test a permission gate with supertest-style requests
  * ```ts
@@ -103,7 +106,10 @@ export type DevRuntime = {
  *
  * const rt = createDevRuntime({
  *   mode: "simulated",
- *   personas: { creator: definePersona({ name: "creator", permissions: ["widgets:create"] }) },
+ *   personas: {
+ *     creator: definePersona({ name: "creator", permissions: ["widgets:create"] }),
+ *     viewer: definePersona({ name: "viewer", permissions: ["widgets:read"] }),
+ *   },
  * });
  *
  * const app = express();
@@ -119,7 +125,7 @@ export type DevRuntime = {
  * const { port } = server.address() as { port: number };
  *
  * const ok = await rt.asPersona("creator").fetch(`http://127.0.0.1:${port}/v1/widgets`, { method: "POST" });
- * const denied = await rt.asPersona("member").fetch(`http://127.0.0.1:${port}/v1/widgets`, { method: "POST" });
+ * const denied = await rt.asPersona("viewer").fetch(`http://127.0.0.1:${port}/v1/widgets`, { method: "POST" });
  * console.log(ok.status, denied.status, rt.usage.byMeter()); // 201 403 { ... }
  * server.close();
  * ```
@@ -127,51 +133,46 @@ export type DevRuntime = {
  * @category Testing
  */
 export declare function createDevRuntime(options: CreateDevRuntimeOptions): DevRuntime;
+/** Options for {@link createLocalDevRuntime}. Every field is optional. */
+export type LocalDevRuntimeOptions = {
+    /** Limits the runtime to some environments, as `initFromEnv()` does. */
+    environments?: readonly import("../core/environment-selectors.js").EnvironmentSelector[];
+    /**
+     * Where each completed request's trace is appended as one JSON line.
+     * @default ".farthershore/dev-trace.jsonl"
+     */
+    tracePath?: string;
+    /** Where the banner is written. Defaults to `console.warn`. */
+    logger?: Logger;
+};
 /**
- * Reads the dev mode from `FS_DEV_MODE`: `simulated` (case-insensitive), or
- * `null` when it is unset or any other value.
- *
- * @param env Environment variables to read.
- * @returns The dev mode, or `null`.
- * @throws {Error} When `FS_DEV_MODE` is `passthrough`, which was removed:
- *   request signing is mandatory, locally too.
- *
- * @example
- * ```ts
- * import { devModeFromEnv } from "@farthershore/backend/testing";
- *
- * devModeFromEnv({ FS_DEV_MODE: "Simulated" }); // "simulated"
- * devModeFromEnv({}); // null
- * ```
- *
- * @category Testing
- */
-export declare function devModeFromEnv(env: Record<string, string | undefined>): DevMode | null;
-/**
- * Creates the dev runtime from environment variables. `initFromEnv()` calls
- * this for you when `FS_DEV_MODE` is `simulated`.
+ * Creates the dev runtime for a service you run locally, so a test runner in
+ * another process can send it signed requests.
  *
  * It generates throwaway keys, loads personas from `fs.dev.personas.json` if
- * present, prints a banner, appends usage and traces as JSON lines under
- * `.farthershore/` (the trace path can be set with `FS_DEV_TRACE`), and writes
- * `.farthershore/dev-keys.json` with owner-only permissions so another process
- * can sign requests with `personaClientFromKeysFile()`.
+ * present, writes a banner to the logger, appends usage and traces as JSON
+ * lines under `.farthershore/`, and writes `.farthershore/dev-keys.json` with
+ * owner-only permissions so another process can sign requests with
+ * `personaClientFromKeysFile()`.
  *
- * @param env Environment variables to read. Defaults to `process.env`.
+ * Nothing switches it on from the environment: call it in your own dev entry
+ * point.
+ *
+ * @param options Environments, the trace path and the logger.
  * @returns The dev runtime instance, with the harness at `fs.dev`.
- * @throws {Error} When `FS_DEV_MODE` is not `simulated`.
  * @throws {DevModeInProductionError} When `NODE_ENV=production`.
  *
  * @example
  * ```ts
- * import { createDevRuntimeFromEnv } from "@farthershore/backend/testing";
+ * import express from "express";
+ * import { createLocalDevRuntime } from "@farthershore/backend/testing";
  *
- * const fs = createDevRuntimeFromEnv({ FS_DEV_MODE: "simulated" });
- * const headers = await fs.dev.asPersona("owner").headers({ path: "/v1/widgets" });
+ * const fs = createLocalDevRuntime({ tracePath: ".farthershore/trace.jsonl" });
+ * const app = express();
+ * app.use(fs.middleware());
+ * app.listen(3000);
  * ```
  *
  * @category Testing
  */
-export declare function createDevRuntimeFromEnv(env?: Record<string, string | undefined>, init?: {
-    environments?: readonly import("../core/environment-selectors.js").EnvironmentSelector[];
-}): FartherShoreDevInstance;
+export declare function createLocalDevRuntime(options?: LocalDevRuntimeOptions): FartherShoreDevInstance;

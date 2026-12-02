@@ -180,12 +180,13 @@ export declare function unreachableJwks(): JwksClient;
  *
  * @example
  * ```ts
+ * import { SubjectKind } from "@farthershore/backend";
  * import { encodeContextToken, makeSignedRequest } from "@farthershore/backend/testing";
  *
  * const contextToken = encodeContextToken({
  *   cv: 2,
  *   sub: "mem_123",
- *   subjectKind: "member",
+ *   subjectKind: SubjectKind.MEMBER,
  *   org: "org_123",
  *   businessId: "biz_test",
  *   compiledPlanId: "plan_pro",

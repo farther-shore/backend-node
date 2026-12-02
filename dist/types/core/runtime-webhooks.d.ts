@@ -1,5 +1,5 @@
 import { type CreateWebhookHandlerOptions, type WebhookHandleInput } from "../webhooks/index.js";
-import type { RuntimeEnvironmentAccepts, RuntimeEnvironmentLabel } from "../runtime-types.js";
+import { type RuntimeEnvironmentAccepts, type RuntimeEnvironmentLabel } from "../runtime-types.js";
 /** Event handlers and optional explicit signing secrets for `fs.webhooks`.
  * Explicit secrets are caller-managed signing authority: no endpoint scope can
  * be inferred for them. Fetched secrets instead require authorized environment
@@ -40,6 +40,8 @@ export declare class RuntimeWebhookReceiver {
     handle: (request: Request) => Promise<Response>;
     /** Raw-body entrypoint used by framework adapters. */
     handleRaw(input: WebhookHandleInput): Promise<Response>;
+    /** The secrets passed in code, which carry no endpoint scope. */
+    private explicitSecrets;
     private validateEnvelope;
     /** Cached signing secrets; `force` refetches once per forced window. */
     private secretsFor;

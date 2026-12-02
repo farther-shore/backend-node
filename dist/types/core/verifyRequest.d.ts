@@ -1,4 +1,5 @@
 import { type RuntimeEnvironmentAccepts, type RuntimeEnvironmentLabel, type RuntimeRequestEnvironment } from "../runtime-types.js";
+import { type MeterStreamFn } from "./stream-meter.js";
 import { type EnvironmentSelector } from "./environment-selectors.js";
 import { type ReportFn } from "./report.js";
 import { type ConsumerPrincipal, type FartherShoreSignedContext } from "./verifyContext.js";
@@ -89,6 +90,13 @@ export type FartherShoreRequestContext = {
      * throws an error naming the fix rather than dropping the measurement.
      */
     report: ReportFn;
+    /**
+     * The meter for a response produced over time: `add()` usage as output is
+     * produced, then `end()` (or `abort()` when the stream stops early). It
+     * reports once, through `report()`. A request has one meter. The Express
+     * adapter ends a meter still open when the response closes.
+     */
+    meterStream: MeterStreamFn;
 };
 /**
  * The verified Farther Shore context — the identity + reporting handle a
@@ -190,6 +198,8 @@ export type VerifyRequestDeps = {
  * `null` means "could not refresh" — never "no routes".
  */
 export type RouteSetRefresher = () => Promise<{
+    /** Every backend id the key may serve after the refresh (see {@link VerifyRequestDeps.backendIds}). */
+    backendIds?: ReadonlySet<string>;
     environments?: readonly RuntimeEnvironmentLabel[];
     knownRouteIds: ReadonlySet<string>;
     policyVersion?: string;

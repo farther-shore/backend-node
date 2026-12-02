@@ -1,26 +1,25 @@
-import type { RuntimeRequestEnvironment } from "../runtime-types.js";
+import { type RuntimeRequestEnvironment } from "../runtime-types.js";
+import { WebhookEventType, type WebhookVerificationReason } from "../core/vocabulary.js";
 /**
  * Event names a webhook endpoint can subscribe to (the platform events
  * catalog's webhook-deliverable subset), in catalog order.
  */
 export declare const WEBHOOK_EVENT_NAMES: readonly ["subscription.created", "subscription.updated", "subscription.canceled", "payment.succeeded", "payment.failed", "entitlement.changed", "usage.threshold_reached", "balance.low", "balance.exhausted", "customer.created", "customer.deleted", "customer.member.added", "customer.member.updated", "customer.member.removed"];
+/** An event a webhook endpoint can subscribe to: every
+ * {@link WebhookEventType} but the synthetic `webhook.test`. */
 export type WebhookEventName = (typeof WEBHOOK_EVENT_NAMES)[number];
-/** The synthetic event a dashboard / CLI "Send test" produces. */
-export declare const WEBHOOK_TEST_EVENT: "webhook.test";
-/** Every `type` a delivery envelope can carry. */
-export type WebhookEnvelopeType = WebhookEventName | typeof WEBHOOK_TEST_EVENT;
 /**
  * Per-event `data`. The keys listed are what the platform's producers carry
  * today; extra keys pass through untouched (automation rules may attach
  * builder-authored fields), so every shape is open.
  */
 export interface WebhookEventData {
-    "subscription.created": {
+    [WebhookEventType.SUBSCRIPTION_CREATED]: {
         subscriptionId?: string;
         compiledPlanId?: string | null;
         [key: string]: unknown;
     };
-    "subscription.updated": {
+    [WebhookEventType.SUBSCRIPTION_UPDATED]: {
         subscriptionId?: string;
         /** Producer-specific change reason, e.g. `plan_changed`, `trial_ending`. */
         reason?: string;
@@ -28,21 +27,21 @@ export interface WebhookEventData {
         compiledPlanId?: string | null;
         [key: string]: unknown;
     };
-    "subscription.canceled": {
+    [WebhookEventType.SUBSCRIPTION_CANCELED]: {
         subscriptionId?: string;
         reason?: string;
         lifecycle?: string;
         [key: string]: unknown;
     };
-    "payment.succeeded": WebhookPaymentData;
-    "payment.failed": WebhookPaymentData;
-    "entitlement.changed": {
+    [WebhookEventType.PAYMENT_SUCCEEDED]: WebhookPaymentData;
+    [WebhookEventType.PAYMENT_FAILED]: WebhookPaymentData;
+    [WebhookEventType.ENTITLEMENT_CHANGED]: {
         compiledPlanId?: string;
         lineageId?: string | null;
         status?: string;
         [key: string]: unknown;
     };
-    "usage.threshold_reached": {
+    [WebhookEventType.USAGE_THRESHOLD_REACHED]: {
         subscriptionId?: string;
         subscriberId?: string;
         limitId?: string;
@@ -57,20 +56,20 @@ export interface WebhookEventData {
      * (a fifth of what it held after its last grant, top-up or new period).
      * Once per crossing; again only after a refill. Amounts are decimal strings.
      */
-    "balance.low": WebhookUnitBalanceData;
+    [WebhookEventType.BALANCE_LOW]: WebhookUnitBalanceData;
     /**
      * A customer's balance reached zero or below: the next call that costs
      * usage is refused until a grant, top-up or new period refills it.
      */
-    "balance.exhausted": WebhookUnitBalanceData;
+    [WebhookEventType.BALANCE_EXHAUSTED]: WebhookUnitBalanceData;
     /** `customerId` is the id forwarded on proxied requests as `x-fs-consumer-id`. */
-    "customer.created": {
+    [WebhookEventType.CUSTOMER_CREATED]: {
         customerId: string;
         email?: string | null;
         createdAt: string;
         [key: string]: unknown;
     };
-    "customer.deleted": {
+    [WebhookEventType.CUSTOMER_DELETED]: {
         customerId: string;
         email?: string | null;
         deletedAt: string;
@@ -86,7 +85,7 @@ export interface WebhookEventData {
      * Provision rows from these; AUTHORIZE from the signed per-request context,
      * never from webhook state (deliveries are async and retried).
      */
-    "customer.member.added": {
+    [WebhookEventType.CUSTOMER_MEMBER_ADDED]: {
         customerId: string;
         memberId: string;
         email?: string | null;
@@ -97,7 +96,7 @@ export interface WebhookEventData {
         addedAt: string;
         [key: string]: unknown;
     };
-    "customer.member.updated": {
+    [WebhookEventType.CUSTOMER_MEMBER_UPDATED]: {
         customerId: string;
         memberId: string;
         email?: string | null;
@@ -108,7 +107,7 @@ export interface WebhookEventData {
         updatedAt: string;
         [key: string]: unknown;
     };
-    "customer.member.removed": {
+    [WebhookEventType.CUSTOMER_MEMBER_REMOVED]: {
         customerId: string;
         memberId: string;
         email?: string | null;
@@ -119,7 +118,7 @@ export interface WebhookEventData {
         removedAt: string;
         [key: string]: unknown;
     };
-    "webhook.test": {
+    [WebhookEventType.WEBHOOK_TEST]: {
         businessId: string;
         sentAt: string;
         [key: string]: unknown;
@@ -150,7 +149,7 @@ export interface WebhookPaymentData {
     [key: string]: unknown;
 }
 /** The JSON body of every delivery. `id` equals the `webhook-id` header. */
-export type WebhookEnvelope<T extends WebhookEnvelopeType = WebhookEnvelopeType> = T extends WebhookEnvelopeType ? {
+export type WebhookEnvelope<T extends WebhookEventType = WebhookEventType> = T extends WebhookEventType ? {
     id: string;
     type: T;
     /** ISO 8601 — when the event was recorded (stable across retries). */
@@ -162,22 +161,21 @@ export type WebhookEnvelope<T extends WebhookEnvelopeType = WebhookEnvelopeType>
     data: WebhookEventData[T];
 } : never;
 /** Header names on the wire (Standard Webhooks + our convenience header). */
-export declare const WEBHOOK_ID_HEADER = "webhook-id";
-export declare const WEBHOOK_TIMESTAMP_HEADER = "webhook-timestamp";
-export declare const WEBHOOK_SIGNATURE_HEADER = "webhook-signature";
-export declare const WEBHOOK_EVENT_HEADER = "x-fs-webhook-event";
+export declare const WEBHOOK_ID_HEADER: "webhook-id";
+export declare const WEBHOOK_TIMESTAMP_HEADER: "webhook-timestamp";
+export declare const WEBHOOK_SIGNATURE_HEADER: "webhook-signature";
+export declare const WEBHOOK_EVENT_HEADER: "x-fs-webhook-event";
 /** Accept deliveries within ±this many seconds of the receiver's clock. */
 export declare const WEBHOOK_TIMESTAMP_TOLERANCE_SECONDS = 300;
 /** Prefix every platform-minted signing secret carries. */
 export declare const WEBHOOK_SECRET_PREFIX = "fswh_";
-export type WebhookVerifyFailure = "missing_headers" | "invalid_timestamp" | "timestamp_out_of_tolerance" | "no_matching_signature";
 export type WebhookVerifyResult = {
     ok: true;
     id: string;
     timestamp: number;
 } | {
     ok: false;
-    reason: WebhookVerifyFailure;
+    reason: WebhookVerificationReason;
 };
 export interface VerifyWebhookInput {
     /** Raw request body, exactly as received. */

@@ -6,6 +6,75 @@ versions may include breaking changes.
 
 ## Unreleased
 
+## [0.31.0] - 2026-12-02
+
+### Added — one shared vocabulary, and the same runtime surface as Go, Python and Rust
+
+- Typed constants for every fixed word the backend SDKs share, exported from
+  the root: `ErrorCode` (all 38 codes), `statusForCode`, `Transport`,
+  `SubjectKind`, `MemberVia`, `CredentialKind`, `EnvironmentKind`,
+  `ReplayMode`, `WebhookClaimState`, `WebhookVerificationReason`,
+  `WebhookOutcome`, `WebhookEventType`, `SECRET_KEY_ENV` and `WEBHOOK_PATH`.
+  A test pins them to `conformance/vocabulary.json`.
+- `requirePrincipal(ctx, { permission? })` narrows a verified context to one
+  with a caller: `401 principal_required`, or `403 permission_denied` when the
+  caller lacks the permission. `fs.handler()` uses it.
+- `ctx.meterStream()` returns a stream meter with `add`, `end` and `abort`: it
+  sums usage added while a response streams and reports it once. The Express
+  middleware ends a meter still open when the response closes.
+- A `logger` option (`{ warn(message, fields?) }`, default `console.warn`) on
+  `initFromEnv()` and `createDevRuntime()`; `fs.logger` exposes it.
+- `createLocalDevRuntime({ environments?, tracePath?, logger? })` in
+  `/testing` builds the local dev runtime in code.
+
+### Changed — BREAKING
+
+- Every error the SDK raises is a `FartherShoreError`.
+  `FartherShorePermissionError` and `MeteringError` now extend it, and an
+  option the SDK cannot honour throws `FartherShoreError` with code
+  `invalid_configuration` instead of `TypeError` or `Error`. `error.status` is
+  `null` for codes that are never an HTTP answer (the usage and startup codes).
+  The constructor takes `(code, message, { cause?, status?, limitDescriptor?,
+details? })`; the status comes from `statusForCode` unless given.
+- `FS_DEV_MODE` is gone: `initFromEnv()` no longer builds the dev runtime from
+  the environment. Call `createLocalDevRuntime()` from `/testing` instead. The
+  dev trace path is its `tracePath` option.
+- `createDevRuntimeFromEnv` and `devModeFromEnv` are removed: you opt in by
+  importing `/testing`. `createDevRuntime` and `createLocalDevRuntime` still
+  throw `DevModeInProductionError` (now a `FartherShoreError` with code
+  `invalid_configuration`) when `NODE_ENV=production`.
+- A failure to load the configuration is answered with its code's status from
+  the shared table: a rejected secret key is 401 `invalid_token` (it was the
+  platform's 401 or 403), and any other failure is its code's status, usually
+  401 `jwks_unavailable` (it was the platform's own status, such as 409 or
+  502).
+- Renamed: `FS_SECRET_KEY_ENV` and `DEFAULT_TOKEN_ENV` → `SECRET_KEY_ENV`;
+  `ReportTransport` → `Transport`; `ReplayProtectionMode` → `ReplayMode`;
+  `FartherShoreErrorCode` → `ErrorCode`; `isWebhookEnvelopeType` →
+  `isWebhookEventType`; `WebhookEnvelopeType` → `WebhookEventType`.
+- Removed: `SDK_LOCAL_ERROR_CODES`, `RESPONSE_METERING_ERROR_CODES` (use
+  `ErrorCode`), `WEBHOOK_TEST_EVENT` (use `WebhookEventType.WEBHOOK_TEST`) and
+  `WebhookVerifyFailure` (use `WebhookVerificationReason`).
+- `createWebhookHandler(...).express()` answers a body that was already
+  parsed (no raw bytes) with `400 raw_body_unavailable` (was
+  `invalid_envelope`), and the middleware answers a webhook body over the
+  limit with `413 payload_too_large` (was `body_too_large`).
+- `fs.handler()` answers only errors that carry an HTTP status; it passes any
+  other error to Express's error handler.
+
+### Fixed — a backend added while the runtime runs is served after one refresh
+
+A request signed for a backend id this runtime has not loaded yet, such as a
+new preview deployment bound to the same origin, was refused with
+`route_mismatch` until the next periodic refresh, up to 5 minutes. It now
+triggers one rate-limited configuration refresh, as an unknown route does,
+and is served if the refreshed configuration includes it. The check runs
+only after the signature verifies, so a request with a bad signature never
+causes a refresh; it is now refused with `bad_signature` rather than
+`route_mismatch`. The refresh is shared by the request's backend, environment
+and route checks: a route it brings is served even when that route's own
+refresh was already used within the rate-limit window.
+
 ## [0.30.0] - 2026-11-30
 
 ### Added — limit a runtime to one environment or several

@@ -1,8 +1,9 @@
+import { JWKS_CACHE_STATES } from "../runtime-types.js";
 export type Jwk = JsonWebKey & {
     kid?: string;
 };
 /** Freshness of the key set backing a verification decision. */
-export type JwksCacheState = "fresh" | "soft_stale" | "hard_stale" | "cold";
+export type JwksCacheState = (typeof JWKS_CACHE_STATES)[keyof typeof JWKS_CACHE_STATES];
 export type JwksObservation = {
     state: JwksCacheState;
     /** Age of the cached key set in ms (0 when cold). */

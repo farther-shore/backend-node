@@ -1,4 +1,5 @@
 import { FartherShoreError } from "./errors.js";
+import { MemberVia, SubjectKind } from "./vocabulary.js";
 /** The verified caller's organization and subject. Use `subject.kind` to
  * distinguish an organization member from a service account. */
 export type ConsumerPrincipal = {
@@ -6,15 +7,15 @@ export type ConsumerPrincipal = {
         id: string;
     };
     subject: {
-        kind: "member";
+        kind: typeof SubjectKind.MEMBER;
         /** The member's stable internal id (never an IdP subject/email). */
         memberId: string;
         /** How this request's identity was proven. */
-        via: "session" | "api_key";
+        via: MemberVia;
         /** The personal `fsk_` key id when `via === "api_key"` (audit). */
         keyId?: string;
     } | {
-        kind: "service";
+        kind: typeof SubjectKind.SERVICE;
         /** The org-owned service account id — the stable service identity. */
         serviceAccountId: string;
         /** The specific service `fsk_` key id (rotates; audit). */
@@ -52,7 +53,7 @@ export type FartherShoreSignedContext = {
     /** A stable key identifying the caller within the subscription. */
     subjectKey: string;
     /** Which subject arm this context resolves to. */
-    subjectKind: "member" | "service";
+    subjectKind: SubjectKind;
     /** The org-owned service account id, for service subjects (mirror of `sub`). */
     serviceAccountId?: string;
     /** The bound role keys (absent when unminted). */
@@ -92,15 +93,21 @@ export type FartherShoreSignedContext = {
  *
  * @example
  * ```ts
- * import { decodeContextClaims, principalFromContextClaims } from "@farthershore/backend";
+ * import {
+ *   SubjectKind,
+ *   decodeContextClaims,
+ *   principalFromContextClaims,
+ * } from "@farthershore/backend";
  *
  * // The x-fs-context header of a request that passed verifyRequest().
  * declare const verifiedHeader: string;
  *
  * const claims = decodeContextClaims(verifiedHeader);
- * const principal = claims ? principalFromContextClaims(claims) : null;
- * if (principal?.subject.kind === "member") {
- *   console.log(principal.subject.memberId);
+ * if (claims !== null) {
+ *   const principal = principalFromContextClaims(claims);
+ *   if (principal?.subject.kind === SubjectKind.MEMBER) {
+ *     console.log(principal.subject.memberId);
+ *   }
  * }
  * ```
  *

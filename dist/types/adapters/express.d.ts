@@ -20,6 +20,11 @@ export type ExpressResponseLike = {
     json(body: unknown): unknown;
     setHeader(name: string, value: string): void;
     /**
+     * Node's `ServerResponse.on`. When present, the middleware ends a stream
+     * meter that is still open once the response closes.
+     */
+    on?(event: "close", listener: () => void): unknown;
+    /**
      * Node's `ServerResponse.headersSent`. This is what makes the reporting verb's
      * transport choice AUTOMATIC: while it is false the measurement rides signed
      * response headers (no network call); once the response is on the wire
@@ -46,8 +51,8 @@ export type MiddlewareOptions = {
      * leak to an unauthenticated caller. This hook gives you the full message in
      * your own logs. Errors thrown by the hook are ignored.
      *
-     * Defaults to a one-line `console.warn`. Pass a function to route it into a
-     * structured logger, or `() => {}` to silence it.
+     * Defaults to one line on the runtime's `logger`. Pass a function to route
+     * it elsewhere, or `() => {}` to silence it.
      */
     onVerificationError?: (detail: {
         code: string;
@@ -111,8 +116,8 @@ export type HandlerOptions = {
  * is this function bound to that instance.
  *
  * @param fs The runtime instance from `initFromEnv()`.
- * @param options Optional rejection logging callback; defaults to a one-line
- *   `console.warn` per rejection. Request verification is mandatory.
+ * @param options Optional rejection logging callback; defaults to one line on
+ *   the runtime's `logger` per rejection. Request verification is mandatory.
  * @returns An Express middleware function.
  *
  * @example Verify every request

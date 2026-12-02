@@ -20730,7 +20730,8 @@ function prefixFromRegexp(re) {
   s = s.replace(/^\^/, "").replace(/\\\/\?\(\?=\\\/\|\$\)$/, "").replace(/\(\?=\\\/\|\$\)$/, "").replace(/\\\/\?$/, "").replace(/\$$/, "");
   s = s.replace(/\\\//g, "/");
   if (/[()?:*+\[\]|]/.test(s)) return void 0;
-  return s.startsWith("/") ? s : `/${s}`;
+  if (s.startsWith("/")) return s;
+  return `/${s}`;
 }
 function walk(stack, prefix, out, counters) {
   for (const layer of stack) {

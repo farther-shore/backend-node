@@ -1,4 +1,5 @@
 import { type ResponseMeteringUsagePayload } from "../response-metering.js";
+import { Transport } from "./vocabulary.js";
 import { type UnitsConsumed } from "./units-consumed.js";
 export type { UnitsConsumed } from "./units-consumed.js";
 /** Observed measurement values, keyed by measure key. */
@@ -35,8 +36,6 @@ export type UnitsReportInput = {
 };
 /** The complete argument surface of the verb. */
 export type ReportInput = MeasurementReportInput | UnitsReportInput;
-/** Which channel actually carried the measurement. */
-export type ReportTransport = "in_band" | "post_stream";
 /**
  * Delivery outcome. Validation faults THROW (a malformed report is a builder
  * bug worth surfacing); delivery faults resolve `ok: false` so a metering
@@ -45,10 +44,10 @@ export type ReportTransport = "in_band" | "post_stream";
  */
 export type ReportResult = {
     ok: true;
-    transport: ReportTransport;
+    transport: Transport;
 } | {
     ok: false;
-    transport: ReportTransport;
+    transport: Transport;
     reason: string;
     /** The PLATFORM's error code, when the failure came back in a response
      *  body (e.g. `post_stream_request_not_found`). Absent for local faults.
@@ -130,5 +129,7 @@ export declare function unattachedReport(): ReportFn;
  * versioned `measurements` lane, which is the authoritative rating input.
  */
 export declare function rawDimsUnitsOf(measurement: Measurement): Record<string, number>;
+/** A report carrying consumption only: no meter and no values. */
+export declare function isUnitsOnly(input: ReportInput): boolean;
 /** Validate one report input into its wire {@link Measurement}. */
 export declare function validateMeasurement(input: ReportInput): Measurement;

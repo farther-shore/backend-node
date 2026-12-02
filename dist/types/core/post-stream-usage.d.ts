@@ -1,4 +1,4 @@
-import type { RuntimeMeteringConfig } from "../runtime-types.js";
+import { type RuntimeMeteringConfig } from "../runtime-types.js";
 export type ReportUsageInput = {
     requestId: string;
     subscriptionId: string;

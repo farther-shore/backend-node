@@ -1,3 +1,5 @@
+/** The error codes the gateway runtime contract defines (a subset of
+ * {@link ErrorCode}), keyed by their contracts names. */
 export declare const RUNTIME_ERROR_CODES: {
     readonly missingSignature: "missing_signature";
     readonly malformedSignature: "malformed_signature";
@@ -54,12 +56,16 @@ export declare const RUNTIME_BODY_HASH_CONTRACT: {
  *   const streamingExempt = isStreamingExemptContentType(
  *     request.headers.get("content-type"),
  *   );
+ *   let body: Uint8Array | null = null;
+ *   if (!streamingExempt) {
+ *     body = new Uint8Array(await request.clone().arrayBuffer());
+ *   }
  *   await fs.verifyRequest({
  *     method: request.method,
  *     path: url.pathname,
  *     query: url.search.slice(1),
  *     headers: request.headers,
- *     body: streamingExempt ? null : new Uint8Array(await request.clone().arrayBuffer()),
+ *     body,
  *     streamingExempt,
  *   });
  *   return Response.json({ ok: true });

@@ -1,78 +1,475 @@
 import { createRequire as __createRequire } from "node:module";const require=__createRequire(import.meta.url);
 
+// src/core/vocabulary.ts
+var ErrorCode = {
+  // Refusals of a request (body `{ "error": "<code>" }`).
+  MISSING_SIGNATURE: "missing_signature",
+  MALFORMED_SIGNATURE: "malformed_signature",
+  UNKNOWN_KEY_ID: "unknown_key_id",
+  JWKS_UNAVAILABLE: "jwks_unavailable",
+  BAD_SIGNATURE: "bad_signature",
+  BODY_HASH_MISMATCH: "body_hash_mismatch",
+  ROUTE_MISMATCH: "route_mismatch",
+  CLOCK_SKEW: "clock_skew",
+  EXPIRED_SIGNATURE: "expired_signature",
+  REPLAYED_NONCE: "replayed_nonce",
+  BODY_TOO_LARGE: "body_too_large",
+  ENVIRONMENT_MISMATCH: "environment_mismatch",
+  ENVIRONMENT_UNKNOWN: "environment_unknown",
+  MISSING_TOKEN: "missing_token",
+  INVALID_TOKEN: "invalid_token",
+  CONTEXT_UNVERIFIED: "context_unverified",
+  PRINCIPAL_REQUIRED: "principal_required",
+  MEMBER_SUBJECT_REQUIRED: "member_subject_required",
+  SERVICE_SUBJECT_REQUIRED: "service_subject_required",
+  SURFACE_NOT_ALLOWED: "surface_not_allowed",
+  ROUTE_UNKNOWN: "route_unknown",
+  PERMISSION_DENIED: "permission_denied",
+  INVALID_JSON: "invalid_json",
+  INTERNAL_ERROR: "internal_error",
+  // Answers on the webhook path.
+  WEBHOOK_SECRETS_UNAVAILABLE: "webhook_secrets_unavailable",
+  WEBHOOK_SECRET_MISSING: "webhook_secret_missing",
+  METHOD_NOT_ALLOWED: "method_not_allowed",
+  PAYLOAD_TOO_LARGE: "payload_too_large",
+  RAW_BODY_UNAVAILABLE: "raw_body_unavailable",
+  INVALID_ENVELOPE: "invalid_envelope",
+  BUSINESS_MISMATCH: "business_mismatch",
+  STORE_UNAVAILABLE: "store_unavailable",
+  IN_FLIGHT: "in_flight",
+  HANDLER_ERROR: "handler_error",
+  // Malformed usage, raised to the handler. Never an HTTP answer.
+  INVALID_METER_KEY: "invalid_meter_key",
+  INVALID_METER_VALUE: "invalid_meter_value",
+  INVALID_UNITS_CONSUMED: "invalid_units_consumed",
+  // An option the client cannot honour. Never an HTTP answer.
+  INVALID_CONFIGURATION: "invalid_configuration"
+};
+var ERROR_CODE_STATUS = {
+  [ErrorCode.MISSING_SIGNATURE]: 401,
+  [ErrorCode.MALFORMED_SIGNATURE]: 401,
+  [ErrorCode.UNKNOWN_KEY_ID]: 401,
+  [ErrorCode.JWKS_UNAVAILABLE]: 401,
+  [ErrorCode.BAD_SIGNATURE]: 401,
+  [ErrorCode.BODY_HASH_MISMATCH]: 401,
+  [ErrorCode.ROUTE_MISMATCH]: 401,
+  [ErrorCode.CLOCK_SKEW]: 401,
+  [ErrorCode.EXPIRED_SIGNATURE]: 401,
+  [ErrorCode.REPLAYED_NONCE]: 401,
+  [ErrorCode.BODY_TOO_LARGE]: 413,
+  [ErrorCode.ENVIRONMENT_MISMATCH]: 401,
+  [ErrorCode.ENVIRONMENT_UNKNOWN]: 401,
+  [ErrorCode.MISSING_TOKEN]: 401,
+  [ErrorCode.INVALID_TOKEN]: 401,
+  [ErrorCode.CONTEXT_UNVERIFIED]: 401,
+  [ErrorCode.PRINCIPAL_REQUIRED]: 401,
+  [ErrorCode.MEMBER_SUBJECT_REQUIRED]: 403,
+  [ErrorCode.SERVICE_SUBJECT_REQUIRED]: 403,
+  [ErrorCode.SURFACE_NOT_ALLOWED]: 403,
+  [ErrorCode.ROUTE_UNKNOWN]: 403,
+  [ErrorCode.PERMISSION_DENIED]: 403,
+  [ErrorCode.INVALID_JSON]: 400,
+  [ErrorCode.INTERNAL_ERROR]: 500,
+  [ErrorCode.WEBHOOK_SECRETS_UNAVAILABLE]: 503,
+  [ErrorCode.WEBHOOK_SECRET_MISSING]: 503,
+  [ErrorCode.METHOD_NOT_ALLOWED]: 405,
+  [ErrorCode.PAYLOAD_TOO_LARGE]: 413,
+  [ErrorCode.RAW_BODY_UNAVAILABLE]: 400,
+  [ErrorCode.INVALID_ENVELOPE]: 400,
+  [ErrorCode.BUSINESS_MISMATCH]: 401,
+  [ErrorCode.STORE_UNAVAILABLE]: 503,
+  [ErrorCode.IN_FLIGHT]: 503,
+  [ErrorCode.HANDLER_ERROR]: 500,
+  [ErrorCode.INVALID_METER_KEY]: null,
+  [ErrorCode.INVALID_METER_VALUE]: null,
+  [ErrorCode.INVALID_UNITS_CONSUMED]: null,
+  [ErrorCode.INVALID_CONFIGURATION]: null
+};
+function statusForCode(code) {
+  return ERROR_CODE_STATUS[code];
+}
+var EnvironmentKind = {
+  PRODUCTION: "production",
+  PREVIEW: "preview"
+};
+var WebhookClaimState = {
+  FRESH: "fresh",
+  IN_FLIGHT: "in_flight",
+  PROCESSED: "processed",
+  SATURATED: "saturated"
+};
+var WebhookEventType = {
+  SUBSCRIPTION_CREATED: "subscription.created",
+  SUBSCRIPTION_UPDATED: "subscription.updated",
+  SUBSCRIPTION_CANCELED: "subscription.canceled",
+  PAYMENT_SUCCEEDED: "payment.succeeded",
+  PAYMENT_FAILED: "payment.failed",
+  ENTITLEMENT_CHANGED: "entitlement.changed",
+  USAGE_THRESHOLD_REACHED: "usage.threshold_reached",
+  BALANCE_LOW: "balance.low",
+  BALANCE_EXHAUSTED: "balance.exhausted",
+  CUSTOMER_CREATED: "customer.created",
+  CUSTOMER_DELETED: "customer.deleted",
+  CUSTOMER_MEMBER_ADDED: "customer.member.added",
+  CUSTOMER_MEMBER_UPDATED: "customer.member.updated",
+  CUSTOMER_MEMBER_REMOVED: "customer.member.removed",
+  WEBHOOK_TEST: "webhook.test"
+};
+var SECRET_KEY_ENV = "FS_SECRET_KEY";
+var WEBHOOK_PATH = "/_fs/webhooks";
+
+// src/generated/runtime-contract.ts
+var RUNTIME_ERROR_CODES = {
+  missingSignature: ErrorCode.MISSING_SIGNATURE,
+  malformedSignature: ErrorCode.MALFORMED_SIGNATURE,
+  unknownKeyId: ErrorCode.UNKNOWN_KEY_ID,
+  jwksUnavailable: ErrorCode.JWKS_UNAVAILABLE,
+  badSignature: ErrorCode.BAD_SIGNATURE,
+  bodyHashMismatch: ErrorCode.BODY_HASH_MISMATCH,
+  routeMismatch: ErrorCode.ROUTE_MISMATCH,
+  clockSkew: ErrorCode.CLOCK_SKEW,
+  expiredSignature: ErrorCode.EXPIRED_SIGNATURE,
+  replayedNonce: ErrorCode.REPLAYED_NONCE,
+  bodyTooLarge: ErrorCode.BODY_TOO_LARGE,
+  environmentMismatch: ErrorCode.ENVIRONMENT_MISMATCH,
+  environmentUnknown: ErrorCode.ENVIRONMENT_UNKNOWN,
+  missingToken: ErrorCode.MISSING_TOKEN,
+  invalidToken: ErrorCode.INVALID_TOKEN,
+  contextUnverified: ErrorCode.CONTEXT_UNVERIFIED,
+  memberSubjectRequired: ErrorCode.MEMBER_SUBJECT_REQUIRED,
+  serviceSubjectRequired: ErrorCode.SERVICE_SUBJECT_REQUIRED,
+  surfaceNotAllowed: ErrorCode.SURFACE_NOT_ALLOWED
+};
+var RUNTIME_BODY_HASH_CONTRACT = {
+  algorithm: "SHA-256",
+  encoding: "hex-lower",
+  source: "raw-request-bytes",
+  emptyBodyHash: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  maxBodyBytes: 10485760,
+  streamingExemptToken: "STREAM",
+  streamingExemptContentTypes: [
+    "text/event-stream",
+    "application/octet-stream",
+    "multipart/form-data"
+  ],
+  overMaxStatus: 413
+};
+var STREAMING_EXEMPT_CONTENT_TYPE_SET = new Set(
+  RUNTIME_BODY_HASH_CONTRACT.streamingExemptContentTypes
+);
+function isStreamingExemptContentType(contentType) {
+  if (!contentType) return false;
+  const base = contentType.split(";")[0]?.trim().toLowerCase();
+  return base !== void 0 && STREAMING_EXEMPT_CONTENT_TYPE_SET.has(base);
+}
+var RUNTIME_RESPONSE_METERING_CONTRACT = {
+  headers: {
+    payload: "x-fs-metering",
+    signature: "x-fs-metering-sig",
+    token: "x-fs-metering-token"
+  },
+  token: {
+    environmentVariable: SECRET_KEY_ENV,
+    presentation: "x-fs-metering-token",
+    storage: "sha256-hash-only"
+  },
+  signature: {
+    algorithm: "HMAC-SHA256",
+    encoding: "base64url",
+    input: "payload-json",
+    // Compatibility: the signing descriptor is an unchanged wire identity.
+    secret: "presented-runtime-token"
+  },
+  payload: {
+    method: "string",
+    path: "string",
+    rawDimsUnits: "Record<string, number>?",
+    measureContext: "Record<string, unknown>?",
+    unitsConsumed: "Record<string, string>?",
+    measurementsVersion: "1?",
+    measurements: "Array<{ meter: string; values: Record<string, number>; dims?: Record<string, string> }>?"
+  },
+  errors: {
+    missingToken: ErrorCode.MISSING_TOKEN,
+    invalidMeterKey: ErrorCode.INVALID_METER_KEY,
+    invalidMeterValue: ErrorCode.INVALID_METER_VALUE,
+    invalidUnitsConsumed: ErrorCode.INVALID_UNITS_CONSUMED
+  },
+  httpAdapter: {
+    input: "Request",
+    output: "Response",
+    networkCalls: false,
+    preserves: ["body", "headers", "status", "statusText"],
+    gatewayStripsInternalHeaders: true
+  }
+};
+
+// src/runtime-types.ts
+var RUNTIME_ERROR_CODE_TO_ERROR_CODE = {
+  // Credential / token presentation faults → UNAUTHORIZED (401).
+  [RUNTIME_ERROR_CODES.missingToken]: "UNAUTHORIZED",
+  [RUNTIME_ERROR_CODES.invalidToken]: "UNAUTHORIZED",
+  // UA-6 — fail-closed signed-context requirement (mirrors contracts).
+  [RUNTIME_ERROR_CODES.contextUnverified]: "UNAUTHORIZED",
+  // Signature / key faults → UNAUTHORIZED (401, fail-closed verification).
+  [RUNTIME_ERROR_CODES.missingSignature]: "UNAUTHORIZED",
+  [RUNTIME_ERROR_CODES.malformedSignature]: "UNAUTHORIZED",
+  [RUNTIME_ERROR_CODES.unknownKeyId]: "UNAUTHORIZED",
+  [RUNTIME_ERROR_CODES.badSignature]: "UNAUTHORIZED",
+  [RUNTIME_ERROR_CODES.expiredSignature]: "UNAUTHORIZED",
+  // Replay / freshness faults → UNAUTHORIZED (401).
+  [RUNTIME_ERROR_CODES.clockSkew]: "UNAUTHORIZED",
+  [RUNTIME_ERROR_CODES.replayedNonce]: "UNAUTHORIZED",
+  // Request/route binding faults → UNAUTHORIZED (401, fail-closed).
+  [RUNTIME_ERROR_CODES.bodyHashMismatch]: "UNAUTHORIZED",
+  [RUNTIME_ERROR_CODES.routeMismatch]: "UNAUTHORIZED",
+  [RUNTIME_ERROR_CODES.environmentMismatch]: "UNAUTHORIZED",
+  [RUNTIME_ERROR_CODES.environmentUnknown]: "UNAUTHORIZED",
+  // JWKS fetch unavailable — dependency fault (still 401 to the client), but
+  // the canonical code keeps the "dependency down" semantic for callers.
+  [RUNTIME_ERROR_CODES.jwksUnavailable]: "SERVICE_UNAVAILABLE",
+  // The single non-401 (413) — oversized request body.
+  [RUNTIME_ERROR_CODES.bodyTooLarge]: "VALIDATION_ERROR",
+  // Consumer-principal wave — route subject-requirement faults → FORBIDDEN (403).
+  [RUNTIME_ERROR_CODES.memberSubjectRequired]: "FORBIDDEN",
+  [RUNTIME_ERROR_CODES.serviceSubjectRequired]: "FORBIDDEN",
+  // A visible route whose surface set excludes the caller → 403.
+  [RUNTIME_ERROR_CODES.surfaceNotAllowed]: "FORBIDDEN"
+};
+var FS_HEADER_PREFIX = "x-fs-";
+var WEBHOOK_HEADER_NAMES = {
+  id: "webhook-id",
+  timestamp: "webhook-timestamp",
+  signature: "webhook-signature",
+  event: "x-fs-webhook-event"
+};
+var HTTP_HEADER_NAMES = {
+  accept: "accept",
+  allow: "allow",
+  authorization: "authorization",
+  contentLength: "content-length",
+  contentType: "content-type",
+  retryAfter: "retry-after"
+};
+var MAX_BODY_BYTES = 10 * 1024 * 1024;
+
 // src/webhooks/types.ts
 var WEBHOOK_EVENT_NAMES = [
-  "subscription.created",
-  "subscription.updated",
-  "subscription.canceled",
-  "payment.succeeded",
-  "payment.failed",
-  "entitlement.changed",
-  "usage.threshold_reached",
-  "balance.low",
-  "balance.exhausted",
-  "customer.created",
-  "customer.deleted",
-  "customer.member.added",
-  "customer.member.updated",
-  "customer.member.removed"
+  WebhookEventType.SUBSCRIPTION_CREATED,
+  WebhookEventType.SUBSCRIPTION_UPDATED,
+  WebhookEventType.SUBSCRIPTION_CANCELED,
+  WebhookEventType.PAYMENT_SUCCEEDED,
+  WebhookEventType.PAYMENT_FAILED,
+  WebhookEventType.ENTITLEMENT_CHANGED,
+  WebhookEventType.USAGE_THRESHOLD_REACHED,
+  WebhookEventType.BALANCE_LOW,
+  WebhookEventType.BALANCE_EXHAUSTED,
+  WebhookEventType.CUSTOMER_CREATED,
+  WebhookEventType.CUSTOMER_DELETED,
+  WebhookEventType.CUSTOMER_MEMBER_ADDED,
+  WebhookEventType.CUSTOMER_MEMBER_UPDATED,
+  WebhookEventType.CUSTOMER_MEMBER_REMOVED
 ];
-var WEBHOOK_TEST_EVENT = "webhook.test";
-
-// src/webhooks/index.ts
-var ENVELOPE_TYPES = /* @__PURE__ */ new Set([
-  ...WEBHOOK_EVENT_NAMES,
-  WEBHOOK_TEST_EVENT
-]);
-var WEBHOOK_MAX_BODY_BYTES = 1024 * 1024;
+var WEBHOOK_ID_HEADER = WEBHOOK_HEADER_NAMES.id;
+var WEBHOOK_TIMESTAMP_HEADER = WEBHOOK_HEADER_NAMES.timestamp;
+var WEBHOOK_SIGNATURE_HEADER = WEBHOOK_HEADER_NAMES.signature;
+var WEBHOOK_EVENT_HEADER = WEBHOOK_HEADER_NAMES.event;
 
 // src/core/errors.ts
 var FartherShoreError = class extends Error {
   code;
+  /** The HTTP status to answer with, or `null` for a non-HTTP code. */
   status;
-  /** Present only when this error is a self-minted plan-limit deny (rare; the
-   *  backend usually relays the gateway's descriptor-bearing deny instead). */
+  /** Present only on a self-minted plan-limit denial. */
   limitDescriptor;
   /**
-   * Extra scalar fields the adapters merge into the `{ error: <code> }` response
-   * body. Kept to strings so the body stays a flat, machine-readable envelope —
-   * `route_unknown` uses it to name the `routeId` that was not served, which is
-   * the single fact an operator needs to tell a stale cache from a real deny.
+   * Extra scalar fields the adapters merge into the `{ error: <code> }`
+   * answer. `route_unknown` uses it to name the `routeId` that was not
+   * served: the one fact that tells a stale cache from a real denial.
    */
   details;
-  constructor(code, message, status, limitDescriptor, details) {
-    super(message);
+  constructor(code, message, options = {}) {
+    if (options.cause === void 0) {
+      super(message);
+    } else {
+      super(message, { cause: options.cause });
+    }
     this.name = "FartherShoreError";
     this.code = code;
-    this.status = status ?? statusForCode(code);
-    if (limitDescriptor !== void 0) {
-      this.limitDescriptor = limitDescriptor;
+    if (options.status === void 0) {
+      this.status = statusForCode(code);
+    } else {
+      this.status = options.status;
     }
-    if (details !== void 0) {
-      this.details = details;
+    if (options.limitDescriptor !== void 0) {
+      this.limitDescriptor = options.limitDescriptor;
+    }
+    if (options.details !== void 0) {
+      this.details = options.details;
     }
   }
 };
-function statusForCode(code) {
-  if (code === "body_too_large") return 413;
-  if (code === "surface_not_allowed") return 403;
-  if (code === "route_unknown") return 403;
-  return 401;
-}
-
-// src/core/permissions.ts
-var WILDCARD = "*";
-var FartherShorePermissionError = class extends Error {
-  code = "permission_denied";
-  status = 403;
+var FartherShorePermissionError = class extends FartherShoreError {
   /** The permission key that was required but not held. */
   requiredPermission;
   constructor(requiredPermission, message) {
-    super(message ?? `missing required permission: ${requiredPermission}`);
+    super(
+      ErrorCode.PERMISSION_DENIED,
+      message ?? `missing required permission: ${requiredPermission}`
+    );
     this.name = "FartherShorePermissionError";
     this.requiredPermission = requiredPermission;
   }
 };
+function invalidConfiguration(message) {
+  return new FartherShoreError(ErrorCode.INVALID_CONFIGURATION, message);
+}
+
+// src/webhooks/index.ts
+var EVENT_TYPES = new Set(
+  Object.values(WebhookEventType)
+);
+var WebhookSettlement = {
+  PROCESSED: WebhookClaimState.PROCESSED,
+  RELEASE: "release"
+};
+var WEBHOOK_MAX_BODY_BYTES = 1024 * 1024;
+var ENVIRONMENT_KINDS = new Set(
+  Object.values(EnvironmentKind)
+);
+var DataFieldKind = {
+  STRING: "string",
+  NUMBER: "number",
+  STRING_OR_NULL: "string|null",
+  NUMBER_OR_NULL: "number|null",
+  STRING_ARRAY: "string[]"
+};
+var isFiniteNumber = (value) => typeof value === "number" && Number.isFinite(value);
+var DATA_FIELD_CHECKS = {
+  [DataFieldKind.STRING]: (value) => typeof value === "string",
+  [DataFieldKind.NUMBER]: isFiniteNumber,
+  [DataFieldKind.STRING_OR_NULL]: (value) => value === null || typeof value === "string",
+  [DataFieldKind.NUMBER_OR_NULL]: (value) => value === null || isFiniteNumber(value),
+  [DataFieldKind.STRING_ARRAY]: (value) => Array.isArray(value) && value.every((item) => typeof item === "string")
+};
+var UNIT_BALANCE_FIELD_TYPES = {
+  customerId: DataFieldKind.STRING,
+  unitKind: DataFieldKind.STRING,
+  unitCode: DataFieldKind.STRING,
+  unitName: DataFieldKind.STRING,
+  available: DataFieldKind.STRING,
+  threshold: DataFieldKind.STRING,
+  occurredAt: DataFieldKind.STRING
+};
+var DATA_FIELD_TYPES = {
+  [WebhookEventType.SUBSCRIPTION_CREATED]: {
+    subscriptionId: DataFieldKind.STRING,
+    compiledPlanId: DataFieldKind.STRING_OR_NULL
+  },
+  [WebhookEventType.SUBSCRIPTION_UPDATED]: {
+    subscriptionId: DataFieldKind.STRING,
+    reason: DataFieldKind.STRING,
+    lifecycle: DataFieldKind.STRING,
+    compiledPlanId: DataFieldKind.STRING_OR_NULL
+  },
+  [WebhookEventType.SUBSCRIPTION_CANCELED]: {
+    subscriptionId: DataFieldKind.STRING,
+    reason: DataFieldKind.STRING,
+    lifecycle: DataFieldKind.STRING
+  },
+  [WebhookEventType.PAYMENT_SUCCEEDED]: {
+    subscriptionId: DataFieldKind.STRING,
+    invoiceId: DataFieldKind.STRING,
+    amount: DataFieldKind.NUMBER_OR_NULL,
+    currency: DataFieldKind.STRING_OR_NULL,
+    reason: DataFieldKind.STRING
+  },
+  [WebhookEventType.PAYMENT_FAILED]: {
+    subscriptionId: DataFieldKind.STRING,
+    invoiceId: DataFieldKind.STRING,
+    amount: DataFieldKind.NUMBER_OR_NULL,
+    currency: DataFieldKind.STRING_OR_NULL,
+    reason: DataFieldKind.STRING
+  },
+  [WebhookEventType.ENTITLEMENT_CHANGED]: {
+    compiledPlanId: DataFieldKind.STRING,
+    lineageId: DataFieldKind.STRING_OR_NULL,
+    status: DataFieldKind.STRING
+  },
+  [WebhookEventType.USAGE_THRESHOLD_REACHED]: {
+    subscriptionId: DataFieldKind.STRING,
+    subscriberId: DataFieldKind.STRING,
+    limitId: DataFieldKind.STRING,
+    threshold: DataFieldKind.STRING,
+    windowStartMs: DataFieldKind.NUMBER,
+    windowEndMs: DataFieldKind.NUMBER
+  },
+  [WebhookEventType.BALANCE_LOW]: UNIT_BALANCE_FIELD_TYPES,
+  [WebhookEventType.BALANCE_EXHAUSTED]: UNIT_BALANCE_FIELD_TYPES,
+  [WebhookEventType.CUSTOMER_CREATED]: {
+    customerId: DataFieldKind.STRING,
+    email: DataFieldKind.STRING_OR_NULL,
+    createdAt: DataFieldKind.STRING
+  },
+  [WebhookEventType.CUSTOMER_DELETED]: {
+    customerId: DataFieldKind.STRING,
+    email: DataFieldKind.STRING_OR_NULL,
+    deletedAt: DataFieldKind.STRING
+  },
+  [WebhookEventType.CUSTOMER_MEMBER_ADDED]: {
+    customerId: DataFieldKind.STRING,
+    memberId: DataFieldKind.STRING,
+    email: DataFieldKind.STRING_OR_NULL,
+    role: DataFieldKind.STRING,
+    roles: DataFieldKind.STRING_ARRAY,
+    permissions: DataFieldKind.STRING_ARRAY,
+    revision: DataFieldKind.NUMBER,
+    addedAt: DataFieldKind.STRING
+  },
+  [WebhookEventType.CUSTOMER_MEMBER_UPDATED]: {
+    customerId: DataFieldKind.STRING,
+    memberId: DataFieldKind.STRING,
+    email: DataFieldKind.STRING_OR_NULL,
+    role: DataFieldKind.STRING,
+    roles: DataFieldKind.STRING_ARRAY,
+    permissions: DataFieldKind.STRING_ARRAY,
+    revision: DataFieldKind.NUMBER,
+    updatedAt: DataFieldKind.STRING
+  },
+  [WebhookEventType.CUSTOMER_MEMBER_REMOVED]: {
+    customerId: DataFieldKind.STRING,
+    memberId: DataFieldKind.STRING,
+    email: DataFieldKind.STRING_OR_NULL,
+    role: DataFieldKind.STRING,
+    roles: DataFieldKind.STRING_ARRAY,
+    permissions: DataFieldKind.STRING_ARRAY,
+    revision: DataFieldKind.NUMBER,
+    removedAt: DataFieldKind.STRING
+  }
+};
+
+// src/response-metering.ts
+var RESPONSE_METERING_HEADERS = RUNTIME_RESPONSE_METERING_CONTRACT.headers;
+var METERING_PAYLOAD_HEADER = RESPONSE_METERING_HEADERS.payload;
+var METERING_SIGNATURE_HEADER = RESPONSE_METERING_HEADERS.signature;
+var METERING_TOKEN_HEADER = RESPONSE_METERING_HEADERS.token;
+
+// src/core/units-consumed.ts
+var RESERVED_KEYS = new Set(
+  Object.getOwnPropertyNames(Object.prototype).concat("prototype")
+);
+
+// src/core/stream-meter.ts
+var MAX_SAFE_TOTAL = Number.MAX_SAFE_INTEGER;
+var METERS = /* @__PURE__ */ new WeakMap();
+async function settleStreamMeter(ctx) {
+  const meter = METERS.get(ctx.meterStream)?.();
+  if (meter === void 0 || meter.ended) return null;
+  return meter.end();
+}
+
+// src/core/permissions.ts
+var WILDCARD = "*";
 function permissionSatisfies(required, granted) {
   if (granted === void 0) return true;
   if (granted.includes(WILDCARD)) return true;
@@ -100,34 +497,24 @@ function requirePermission(ctx, key) {
   }
 }
 
-// src/generated/runtime-contract.ts
-var RUNTIME_BODY_HASH_CONTRACT = {
-  algorithm: "SHA-256",
-  encoding: "hex-lower",
-  source: "raw-request-bytes",
-  emptyBodyHash: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-  maxBodyBytes: 10485760,
-  streamingExemptToken: "STREAM",
-  streamingExemptContentTypes: [
-    "text/event-stream",
-    "application/octet-stream",
-    "multipart/form-data"
-  ],
-  overMaxStatus: 413
-};
-var STREAMING_EXEMPT_CONTENT_TYPE_SET = new Set(
-  RUNTIME_BODY_HASH_CONTRACT.streamingExemptContentTypes
-);
-function isStreamingExemptContentType(contentType) {
-  if (!contentType) return false;
-  const base = contentType.split(";")[0]?.trim().toLowerCase();
-  return base !== void 0 && STREAMING_EXEMPT_CONTENT_TYPE_SET.has(base);
+// src/core/subject.ts
+function requirePrincipal(ctx, options = {}) {
+  if (ctx === void 0 || ctx.principal === void 0) {
+    throw new FartherShoreError(
+      ErrorCode.PRINCIPAL_REQUIRED,
+      "this operation requires a verified caller, and the request carried none"
+    );
+  }
+  if (options.permission !== void 0) {
+    requirePermission(ctx, options.permission);
+  }
+  return ctx;
 }
 
 // src/adapters/express.ts
 function createExpressMiddleware(fs, options = {}) {
   if (Object.hasOwn(options, "always")) {
-    throw new Error(
+    throw invalidConfiguration(
       "The `always` middleware option was removed in @farthershore/backend 0.24.0: every request is verified, and there is no pass-through mode. Remove the option."
     );
   }
@@ -138,15 +525,15 @@ function createExpressMiddleware(fs, options = {}) {
 async function runMiddleware(fs, options, req, res, next) {
   try {
     const { path, query } = splitUrl(req);
-    if (path === "/_fs/webhooks") {
+    if (path === WEBHOOK_PATH) {
       if (req.method !== "POST") {
-        res.setHeader("allow", "POST");
-        res.status(405).json({ error: "method_not_allowed" });
+        res.setHeader(HTTP_HEADER_NAMES.allow, "POST");
+        answer(res, ErrorCode.METHOD_NOT_ALLOWED);
         return;
       }
       const body2 = await webhookRawBody(req, fs.webhooks.maxBodyBytes);
       if (body2 === null) {
-        res.status(400).json({ error: "raw_body_unavailable" });
+        answer(res, ErrorCode.RAW_BODY_UNAVAILABLE);
         return;
       }
       const response = await fs.webhooks.handleRaw({
@@ -156,9 +543,10 @@ async function runMiddleware(fs, options, req, res, next) {
       res.status(response.status).json(await response.json());
       return;
     }
-    const contentType = headerValue(req.headers, "content-type");
+    const contentType = headerValue(req.headers, HTTP_HEADER_NAMES.contentType);
     const streamingExempt = isStreamingExempt(contentType);
-    const body = streamingExempt ? null : extractRawBody(req);
+    let body = null;
+    if (!streamingExempt) body = extractRawBody(req);
     const ctx = await fs.verifyRequest(
       {
         method: req.method,
@@ -171,10 +559,11 @@ async function runMiddleware(fs, options, req, res, next) {
       { responseSink: expressResponseSink(res) }
     );
     req.fartherShore = ctx;
+    settleMeterOnClose(res, ctx, fs.logger);
     stripFartherShoreHeaders(req);
     next();
   } catch (error) {
-    fail(res, error, options, req);
+    fail(res, error, options, req, fs.logger);
   }
 }
 function expressResponseSink(res) {
@@ -187,30 +576,69 @@ function expressResponseSink(res) {
     }
   };
 }
-function fail(res, error, options, req) {
-  const code = error instanceof FartherShoreError ? error.code : "bad_signature";
-  const status = error instanceof FartherShoreError ? error.status : 401;
-  const message = error instanceof Error && error.message ? error.message : code;
+function answer(res, code) {
+  res.status(statusForCode(code)).json({ error: code });
+}
+function settleMeterOnClose(res, ctx, logger) {
+  if (typeof res.on !== "function") return;
+  res.on("close", () => {
+    void settleStreamMeter(ctx).then(
+      (result) => {
+        if (result !== null && !result.ok) {
+          logger.warn(
+            `[farthershore] stream usage for request ${ctx.requestId} was not recorded: ${result.reason}`
+          );
+        }
+      },
+      (error) => {
+        logger.warn(
+          `[farthershore] stream usage for request ${ctx.requestId} was not recorded: ${String(error)}`
+        );
+      }
+    );
+  });
+}
+function refusalOf(error) {
+  if (error instanceof FartherShoreError && error.status !== null) {
+    return {
+      code: error.code,
+      status: error.status,
+      // public-vocabulary-allow(*.message): server-side log detail only; the response body is { error: <code> }.
+      message: error.message || error.code,
+      details: error.details ?? {}
+    };
+  }
+  let message = ErrorCode.BAD_SIGNATURE;
+  if (error instanceof Error && error.message) message = error.message;
+  return {
+    code: ErrorCode.BAD_SIGNATURE,
+    status: statusForCode(ErrorCode.BAD_SIGNATURE),
+    message,
+    details: {}
+  };
+}
+function fail(res, error, options, req, logger) {
+  const refusal = refusalOf(error);
   const report = options.onVerificationError ?? ((d) => {
-    console.warn(`[farthershore] request rejected (${d.code}): ${d.message}`);
+    logger.warn(`[farthershore] request rejected (${d.code}): ${d.message}`);
   });
   try {
     report({
-      code,
-      message,
-      status,
+      code: refusal.code,
+      // public-vocabulary-allow(*.message): handed to the server-side hook or logger, never to the caller.
+      message: refusal.message,
+      status: refusal.status,
       method: req.method ?? "",
       path: req.url ?? ""
     });
   } catch {
   }
-  const details = error instanceof FartherShoreError ? error.details ?? {} : {};
-  res.status(status).json({ error: code, ...details });
+  res.status(refusal.status).json({ error: refusal.code, ...refusal.details });
 }
 function stripFartherShoreHeaders(req) {
   const headers = req.headers;
   for (const name of Object.keys(headers)) {
-    if (name.toLowerCase().startsWith("x-fs-")) {
+    if (name.toLowerCase().startsWith(FS_HEADER_PREFIX)) {
       delete headers[name];
     }
   }
@@ -222,38 +650,43 @@ function stripFartherShoreHeaders(req) {
       const key = raw[i];
       const value = raw[i + 1];
       if (typeof key !== "string" || value === void 0) continue;
-      if (key.toLowerCase().startsWith("x-fs-")) continue;
+      if (key.toLowerCase().startsWith(FS_HEADER_PREFIX)) continue;
       cleaned.push(key, value);
     }
     withRaw.rawHeaders = cleaned;
   }
 }
 function createExpressHandler(optionsOrHandler, maybeHandler) {
-  const options = typeof optionsOrHandler === "function" ? {} : optionsOrHandler;
-  const handler = typeof optionsOrHandler === "function" ? optionsOrHandler : maybeHandler;
-  if (typeof handler !== "function") {
-    throw new TypeError("fs.handler(options, cb) requires a handler callback");
+  let options = {};
+  let handler = maybeHandler;
+  if (typeof optionsOrHandler === "function") {
+    handler = optionsOrHandler;
+  } else {
+    options = optionsOrHandler;
   }
+  if (typeof handler !== "function") {
+    throw invalidConfiguration(
+      "fs.handler(options, cb) requires a handler callback"
+    );
+  }
+  const callback = handler;
   return (req, res, next) => {
-    const ctx = req.fartherShore;
-    if (!ctx) {
-      res.status(401).json({ error: "context_unverified" });
+    let verified;
+    try {
+      const ctx = req.fartherShore;
+      if (!ctx) throw unverifiedContext();
+      const withPrincipal = requirePrincipal(ctx);
+      if (!withPrincipal.signedContext) throw unverifiedContext();
+      verified = withPrincipal;
+    } catch (error) {
+      failHandler(res, next, error);
       return;
     }
-    if (!ctx.principal) {
-      res.status(401).json({ error: "principal_required" });
-      return;
-    }
-    if (!ctx.signedContext) {
-      res.status(401).json({ error: "context_unverified" });
-      return;
-    }
-    const verified = ctx;
     void Promise.resolve().then(() => {
       if (options.permission !== void 0) {
-        requirePermission(verified, options.permission);
+        requirePrincipal(verified, { permission: options.permission });
       }
-      return handler(
+      return callback(
         verified,
         req,
         res,
@@ -262,10 +695,15 @@ function createExpressHandler(optionsOrHandler, maybeHandler) {
     }).catch((error) => failHandler(res, next, error));
   };
 }
+function unverifiedContext() {
+  return new FartherShoreError(
+    ErrorCode.CONTEXT_UNVERIFIED,
+    "the request has no verified context: mount fs.middleware() before fs.handler()"
+  );
+}
 function failHandler(res, next, error) {
-  if (error instanceof FartherShoreError || error instanceof FartherShorePermissionError) {
-    const details = error instanceof FartherShoreError ? error.details ?? {} : {};
-    res.status(error.status).json({ error: error.code, ...details });
+  if (error instanceof FartherShoreError && error.status !== null) {
+    res.status(error.status).json({ error: error.code, ...error.details ?? {} });
     return;
   }
   next(error);
@@ -281,7 +719,8 @@ function isStreamingExempt(contentType) {
 }
 function extractRawBody(req) {
   const raw = req.rawBody;
-  if (raw) return raw instanceof Uint8Array ? raw : new Uint8Array(raw);
+  if (raw instanceof Uint8Array) return raw;
+  if (raw) return new Uint8Array(raw);
   const body = req.body;
   if (body === void 0 || body === null) return null;
   if (typeof body === "string") return new TextEncoder().encode(body);
@@ -304,9 +743,8 @@ async function webhookRawBody(req, maxBodyBytes = WEBHOOK_MAX_BODY_BYTES) {
     size += chunk.byteLength;
     if (size > maxBodyBytes) {
       throw new FartherShoreError(
-        "body_too_large",
-        "webhook body exceeds the receiver limit",
-        413
+        ErrorCode.PAYLOAD_TOO_LARGE,
+        "webhook body exceeds the receiver limit"
       );
     }
     chunks.push(chunk);

@@ -1,8 +1,9 @@
 import { type NonceStore } from "./nonceCache.js";
-/** How far one-time-use enforcement actually reaches. */
-export type ReplayProtectionMode = "shared" | "single-instance";
+import { ReplayMode } from "./vocabulary.js";
+/** What `fs.replayProtection()` reports. */
 export type ReplayProtectionDiagnostic = {
-    mode: ReplayProtectionMode;
+    /** How far one-time-use enforcement reaches. */
+    mode: ReplayMode;
     /** True when replay is enforced across every replica, not just this process. */
     crossReplica: boolean;
 };

@@ -1,6 +1,7 @@
 import { type RuntimeBootstrapResponse, type RuntimeEnvironmentAccepts, type RuntimeHealthReport } from "../runtime-types.js";
 import type { ReconcileResult } from "../reflect/reconcile.js";
 import { RuntimeWebhookReceiver, type RuntimeWebhookOptions } from "./runtime-webhooks.js";
+import { type Logger } from "./logger.js";
 import { type EnvironmentSelector } from "./environment-selectors.js";
 import { type ResponseSink } from "./report.js";
 import { type NonceStore } from "./nonceCache.js";
@@ -81,6 +82,11 @@ export type FartherShoreInitOptions = {
      * outage as "not a replay".
      */
     nonceStore?: NonceStore;
+    /**
+     * Where the SDK writes its warnings, such as a rejected request or usage
+     * that could not be delivered. Defaults to one `console.warn` line each.
+     */
+    logger?: Logger;
 };
 /**
  * Host-adapter seams for `verifyRequest`. An adapter that owns the outgoing
@@ -98,6 +104,8 @@ export declare const SDK_VERSION: string;
  */
 export declare class FartherShore {
     readonly webhooks: RuntimeWebhookReceiver;
+    /** Where the SDK writes its warnings (the `logger` option). */
+    readonly logger: Logger;
     private readonly bootstrapClient;
     private readonly fetchImpl;
     private readonly meteringEnabledOverride;
@@ -166,6 +174,7 @@ export declare class FartherShore {
     replayProtection(): ReplayProtectionDiagnostic;
     /** Current local health report. */
     health(): RuntimeHealthReport;
+    private tunnelHealth;
     /** Run cleanup hooks in reverse registration order and report that the backend is stopping. */
     shutdown(): Promise<void>;
     /** Register a cleanup function to run during graceful shutdown. */
