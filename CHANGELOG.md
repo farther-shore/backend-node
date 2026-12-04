@@ -6,6 +6,12 @@ versions may include breaking changes.
 
 ## Unreleased
 
+## [0.31.1] - 2026-12-04
+
+### Fixed
+
+- A malformed permission token now means nothing: a requirement such as `a:` (empty verb), `*:read` (starred subject) or the empty string is denied, and a malformed or non-string grant satisfies nothing. The same rule now holds in every SDK.
+
 ## [0.31.0] - 2026-12-02
 
 ### Added — one shared vocabulary, and the same runtime surface as Go, Python and Rust

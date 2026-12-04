@@ -14,7 +14,7 @@ install to deploy.
 This is the backend SDK: it runs inside your API, on your customers' requests.
 It is not a client for the Farther Shore management API.
 
-> **Status: `0.31.0`.** Pre-1.0: a minor release may break the API, so pin an
+> **Status: `0.31.1`.** Pre-1.0: a minor release may break the API, so pin an
 > exact version or a patch range and upgrade deliberately.
 
 ## Contents

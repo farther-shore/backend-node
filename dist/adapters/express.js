@@ -469,8 +469,15 @@ async function settleStreamMeter(ctx) {
 }
 
 // src/core/permissions.ts
+function isValidPermission(permission) {
+  if (typeof permission !== "string") return false;
+  if (permission === "*") return true;
+  const separator = permission.indexOf(":");
+  return separator > 0 && separator < permission.length - 1 && permission.slice(0, separator) !== "*";
+}
 var WILDCARD = "*";
 function permissionSatisfies(required, granted) {
+  if (!isValidPermission(required)) return false;
   if (granted === void 0) return true;
   if (granted.includes(WILDCARD)) return true;
   if (granted.includes(required)) return true;
@@ -481,7 +488,9 @@ function permissionSatisfies(required, granted) {
       return true;
     if (required.slice(idx + 1) === WILDCARD && subject !== WILDCARD) {
       const prefix = `${subject}:`;
-      return granted.some((permission) => permission.startsWith(prefix));
+      return granted.some(
+        (permission) => isValidPermission(permission) && permission.startsWith(prefix)
+      );
     }
   }
   return false;

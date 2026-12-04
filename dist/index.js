@@ -26090,8 +26090,8 @@ function rejectRemovedInitOptions(options) {
 var DEFAULT_CORE_URL = "https://core.farthershore.com";
 var SDK_VERSION = sdkVersion();
 function sdkVersion() {
-  if ("0.31.0".length > 0) {
-    return "0.31.0";
+  if ("0.31.1".length > 0) {
+    return "0.31.1";
   }
   return "0.0.0-dev";
 }
@@ -26466,6 +26466,12 @@ function errorMessage2(error62) {
 }
 
 // src/core/permissions.ts
+function isValidPermission(permission) {
+  if (typeof permission !== "string") return false;
+  if (permission === "*") return true;
+  const separator = permission.indexOf(":");
+  return separator > 0 && separator < permission.length - 1 && permission.slice(0, separator) !== "*";
+}
 var WILDCARD = "*";
 var READ_METHODS2 = /* @__PURE__ */ new Set([
   "GET",
@@ -26479,6 +26485,7 @@ function routePermission2(subject, method) {
   return `${subject}:write`;
 }
 function permissionSatisfies(required2, granted) {
+  if (!isValidPermission(required2)) return false;
   if (granted === void 0) return true;
   if (granted.includes(WILDCARD)) return true;
   if (granted.includes(required2)) return true;
@@ -26489,7 +26496,9 @@ function permissionSatisfies(required2, granted) {
       return true;
     if (required2.slice(idx + 1) === WILDCARD && subject !== WILDCARD) {
       const prefix = `${subject}:`;
-      return granted.some((permission) => permission.startsWith(prefix));
+      return granted.some(
+        (permission) => isValidPermission(permission) && permission.startsWith(prefix)
+      );
     }
   }
   return false;
