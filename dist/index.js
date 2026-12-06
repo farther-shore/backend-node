@@ -26090,8 +26090,8 @@ function rejectRemovedInitOptions(options) {
 var DEFAULT_CORE_URL = "https://core.farthershore.com";
 var SDK_VERSION = sdkVersion();
 function sdkVersion() {
-  if ("0.31.1".length > 0) {
-    return "0.31.1";
+  if ("0.31.2".length > 0) {
+    return "0.31.2";
   }
   return "0.0.0-dev";
 }

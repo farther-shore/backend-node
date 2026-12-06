@@ -30616,7 +30616,11 @@ var edgeTenantResolverResultSchema = external_exports.discriminatedUnion("kind",
     kind: external_exports.literal("unavailable"),
     code: external_exports.literal("edge_generation_unavailable"),
     retryable: external_exports.literal(true),
-    reason: external_exports.string().min(1)
+    reason: external_exports.string().min(1),
+    /** COMPAT(additive): set when the committed generation is present but
+     *  invalid (an integrity fault awaiting the audited supersede), so the
+     *  gateway answers `service_configuration_invalid`, not an outage. */
+    integrity: external_exports.literal("present_invalid").optional()
   }).strict()
 ]);
 
@@ -31362,11 +31366,13 @@ var PLATFORM_PERMISSION_CATALOG = {
     defaultRoles: OWNER_ADMIN,
     delegation: "browser_only"
   }),
+  // Connecting GitHub is a browser-only install handshake, but a person's CLI
+  // sign-in may read whether the organization is connected (login setup).
   "git_connection:read": permission("git_connection:read", {
     effect: "read",
     allowedTargetKinds: ORGANIZATION,
     defaultRoles: OWNER_ADMIN,
-    delegation: "browser_only"
+    delegation: "user_session_only"
   }),
   "git_connection:update": permission("git_connection:update", {
     effect: "write",
@@ -33413,6 +33419,8 @@ var AGENT_HTTP_ROUTE_BINDINGS = [
   operation("POST", "/agent/v1/account-erasure", "requestAccountErasure", "account_erasure.request", self),
   operation("GET", "/agent/v1/account-erasure", "readAccountErasure", "account_erasure.read", self),
   operation("GET", "/agent/v1/personal-data/export", "exportPersonalData", "personal_data.export", self),
+  operation("GET", "/agent/v1/organization/github/status", "readOrganizationGitHubStatus", "git_connection.read", organization),
+  operation("GET", "/agent/v1/organization/stripe/status", "readOrganizationStripeStatus", "stripe_connection.read", organization),
   operation("GET", "/agent/v1/platform-legal", "readPlatformLegalAcceptance", "platform_legal.read", self),
   operation("POST", "/agent/v1/platform-legal", "acceptPlatformLegalDocuments", "platform_legal.accept", self),
   operation("GET", "/builder/organizations", "listBuilderOrganizations", "organization.list", self),
@@ -39352,8 +39360,8 @@ function rejectRemovedInitOptions(options) {
 var DEFAULT_CORE_URL = "https://core.farthershore.com";
 var SDK_VERSION = sdkVersion();
 function sdkVersion() {
-  if ("0.31.1".length > 0) {
-    return "0.31.1";
+  if ("0.31.2".length > 0) {
+    return "0.31.2";
   }
   return "0.0.0-dev";
 }

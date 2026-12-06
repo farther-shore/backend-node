@@ -6,6 +6,10 @@ versions may include breaking changes.
 
 ## Unreleased
 
+## [0.31.2] - 2026-12-06
+
+- Refresh validation code in the testing entry point. Runtime verification and reporting protocols are unchanged.
+
 ## [0.31.1] - 2026-12-04
 
 ### Fixed
