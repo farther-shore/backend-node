@@ -193,8 +193,6 @@ export declare function buildPersonaMap(overrides?: Record<string, PersonaDefini
 export declare const CONTEXT_HEADER_NAME = "x-fs-context";
 /** The signed request header names (exported for assertions). */
 export declare const SIGNED_HEADER_NAMES: {
-    readonly signature: "x-fs-signature";
-    readonly keyId: "x-fs-key-id";
     readonly requestId: "x-fs-request-id";
     readonly timestamp: "x-fs-timestamp";
     readonly businessId: "x-fs-business-id";

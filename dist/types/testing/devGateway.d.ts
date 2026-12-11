@@ -2,7 +2,6 @@ import { type RuntimeBootstrapResponse, type RuntimeEnvironmentLabel, type Runti
 import type { DevMode } from "./traceSink.js";
 import type { DevSignerKeys } from "./signers.js";
 export declare const DEV_CORE_URL = "https://dev-gateway.farthershore.local";
-export declare const DEV_JWKS_URL: string;
 export declare const DEV_METERING_ENDPOINT: string;
 /** Options for {@link createDevGateway}. */
 export type DevGatewayOptions = {
@@ -45,7 +44,6 @@ export type DevGateway = {
     reportUsageEvents: RuntimePostStreamUsageEvent[];
     businessId: string;
     backendId: string;
-    jwksUrl: string;
 };
 /**
  * Creates an in-memory fake of the platform that a real runtime can talk to
@@ -73,6 +71,7 @@ export type DevGateway = {
  *
  * const fs = initFromEnv({
  *   secretKey: keys.secretKey,
+ *   trustedRoots: [keys.root], // the dev gateway's certificates chain to it
  *   fetchImpl: gateway.fetchImpl,
  *   env: {},
  * });

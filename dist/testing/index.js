@@ -22007,6 +22007,8 @@ var WebhookEventType = {
   WEBHOOK_TEST: "webhook.test"
 };
 var SECRET_KEY_ENV = "FS_SECRET_KEY";
+var BACKEND_ENV = "FS_BACKEND";
+var ENVIRONMENT_ENV = "FS_ENVIRONMENT";
 var WEBHOOK_PATH = "/_fs/webhooks";
 
 // src/generated/runtime-contract.ts
@@ -22132,8 +22134,6 @@ var SECRET_KEY_PREFIXES = {
   test: "fsrt_test_"
 };
 var RUNTIME_HEADER_NAMES = {
-  signature: "x-fs-signature",
-  keyId: "x-fs-key-id",
   requestId: "x-fs-request-id",
   timestamp: "x-fs-timestamp",
   businessId: "x-fs-business-id",
@@ -22146,9 +22146,9 @@ var RUNTIME_HEADER_NAMES = {
 var FS_HEADER_PREFIX = "x-fs-";
 var CONTEXT_HEADER = "x-fs-context";
 var WEBHOOK_HEADER_NAMES = {
-  id: "webhook-id",
-  timestamp: "webhook-timestamp",
-  signature: "webhook-signature",
+  id: "x-fs-webhook-id",
+  timestamp: "x-fs-webhook-timestamp",
+  signature: "x-fs-webhook-signature",
   event: "x-fs-webhook-event"
 };
 var HTTP_HEADER_NAMES = {
@@ -22161,25 +22161,31 @@ var HTTP_HEADER_NAMES = {
 };
 var JSON_CONTENT_TYPE = "application/json";
 var BEARER_PREFIX = "Bearer ";
-var JWKS_CACHE_STATES = {
-  fresh: "fresh",
-  softStale: "soft_stale",
-  hardStale: "hard_stale",
-  cold: "cold"
-};
 var RUNTIME_PATHS = {
   bootstrap: "/v1/runtime/bootstrap",
   health: "/v1/runtime/health",
   drift: "/v1/runtime/drift",
-  webhookSecrets: "/v1/runtime/webhook-secrets",
-  jwks: "/.well-known/jwks.json",
   meteringEvents: "/v1/metering/events"
 };
-var RUNTIME_CLOCK_SKEW_SECONDS = 5;
-var RUNTIME_REPLAY_WINDOW_SECONDS = 300;
 var EMPTY_BODY_SHA256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
 var STREAMING_EXEMPT_BODY_HASH = "STREAM";
 var MAX_BODY_BYTES = 10 * 1024 * 1024;
+var REQUEST_SIGNING_HEADER_NAMES = {
+  signature: "x-fs-signature-v2",
+  certificate: "x-fs-certificate",
+  keyIds: "x-fs-key-ids",
+  environmentEpoch: "x-fs-environment-epoch",
+  reportUrl: "x-fs-report-url"
+};
+var WEBHOOK_SIGNING_HEADER_NAMES = {
+  signature: "x-fs-webhook-signature",
+  certificate: "x-fs-certificate",
+  webhookId: "x-fs-webhook-id",
+  timestamp: "x-fs-webhook-timestamp",
+  keyIds: "x-fs-key-ids"
+};
+var SIGNATURE_WINDOW_SECONDS = 60;
+var SIGNATURE_CLOCK_SKEW_SECONDS = 5;
 
 // ../contracts/dist/canonical-json.js
 function canonicalize(value) {
@@ -22290,43 +22296,6 @@ async function hashBody(body) {
   const digest = await crypto.subtle.digest("SHA-256", bytes);
   return toHex(new Uint8Array(digest));
 }
-var CANONICAL_SIGNING_FIELDS = [
-  "method",
-  "path",
-  "query",
-  "body-hash",
-  "request-id",
-  "timestamp",
-  "business-id",
-  "backend-id",
-  "route-id",
-  "policy-version",
-  "context-hash",
-  // Hard cutover: every request binds its hostname-resolved environment.
-  "environment-id"
-];
-var CANONICAL_FIELD_SEPARATOR = "\n";
-var CANONICAL_KV_SEPARATOR = ":";
-function canonicalizeQuery(query) {
-  return query;
-}
-function buildCanonicalSigningString(input2) {
-  const values = {
-    method: input2.method.toUpperCase(),
-    path: input2.path,
-    query: canonicalizeQuery(input2.query),
-    "body-hash": input2.bodyHash,
-    "request-id": input2.requestId,
-    timestamp: String(input2.timestamp),
-    "business-id": input2.businessId,
-    "backend-id": input2.backendId,
-    "route-id": input2.routeId,
-    "policy-version": input2.policyVersion,
-    "context-hash": input2.contextHash,
-    "environment-id": input2.environmentId
-  };
-  return CANONICAL_SIGNING_FIELDS.map((field) => `${field}${CANONICAL_KV_SEPARATOR}${values[field]}`).join(CANONICAL_FIELD_SEPARATOR);
-}
 function hashContextToken(token2) {
   return hashBody(new TextEncoder().encode(token2 ?? ""));
 }
@@ -22364,379 +22333,479 @@ function decodeContextHeader(value) {
   }
   return decodeBase64urlJson(value.slice(CONTEXT_HEADER_PREFIX.length, value.length - CONTEXT_HEADER_SUFFIX.length));
 }
-var ED25519_ALGORITHM = "Ed25519";
-async function importEd25519PrivateKey(jwk) {
-  return crypto.subtle.importKey("jwk", { ...jwk, alg: void 0 }, { name: ED25519_ALGORITHM }, false, ["sign"]);
-}
-async function importEd25519PublicKey(jwk) {
-  return crypto.subtle.importKey("jwk", { ...jwk, alg: void 0 }, { name: ED25519_ALGORITHM }, false, ["verify"]);
-}
-async function signCanonicalString(canonical, privateJwk) {
-  const key2 = await importEd25519PrivateKey(privateJwk);
-  const sig = await crypto.subtle.sign(ED25519_ALGORITHM, key2, new TextEncoder().encode(canonical));
-  return base64UrlEncode(new Uint8Array(sig));
-}
-async function verifyCanonicalSignature(canonical, signatureB64Url, publicJwk) {
-  const key2 = await importEd25519PublicKey(publicJwk);
-  return crypto.subtle.verify(ED25519_ALGORITHM, key2, base64UrlDecode(signatureB64Url), new TextEncoder().encode(canonical));
-}
 function toHex(bytes) {
   let out = "";
   for (const b of bytes)
     out += b.toString(16).padStart(2, "0");
   return out;
 }
-function base64UrlEncode(bytes) {
+
+// ../contracts/dist/request-signing-v2.js
+var REQUEST_SIGNING_V2_WINDOW_SECONDS = 60;
+var REQUEST_SIGNING_V2_CLOCK_SKEW_SECONDS = 5;
+var PLATFORM_CERTIFICATE_MAX_LIFETIME_SECONDS = 7 * 24 * 60 * 60;
+var REQUEST_SIGNING_V2_MAX_KEY_IDS = 16;
+var REQUEST_SIGNING_V2_ERROR_CODES = {
+  /** The certificate is missing, malformed, badly signed, or the wrong purpose. */
+  certificateInvalid: "certificate_invalid",
+  /** The certificate is outside its validity window, or longer than allowed. */
+  certificateExpired: "certificate_expired",
+  /** The certificate names a root this SDK release does not pin. */
+  unknownPlatformRoot: "unknown_platform_root",
+  /** The signature is missing, malformed, or does not verify. */
+  badSignature: "bad_signature",
+  /** The timestamp is outside the signed window. */
+  expiredSignature: "expired_signature",
+  /** This process's secret key is not among the signed key ids. */
+  keyNotAuthorized: "key_not_authorized",
+  /** The request was signed for another backend. */
+  backendMismatch: "backend_mismatch",
+  /** The request was signed for another environment. */
+  environmentMismatch: "environment_mismatch",
+  /** The request was signed for another business. */
+  businessMismatch: "business_mismatch",
+  /** The recomputed body hash differs from the signed one. */
+  bodyHashMismatch: "body_hash_mismatch"
+};
+var LINE = "\n";
+var KV = ":";
+var HEX_64 = /^[0-9a-f]{64}$/;
+var KID = /^[A-Za-z0-9._-]{1,64}$/;
+var B64URL = /^[A-Za-z0-9_-]+$/;
+var ED25519 = "Ed25519";
+function b64urlEncode(bytes) {
   let binary = "";
-  for (const b of bytes)
-    binary += String.fromCharCode(b);
+  for (const byte of bytes)
+    binary += String.fromCharCode(byte);
   return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
-function base64UrlDecode(value) {
-  const base643 = value.replace(/-/g, "+").replace(/_/g, "/");
-  const padded = base643.padEnd(base643.length + (4 - base643.length % 4) % 4, "=");
-  const binary = atob(padded);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i += 1)
-    bytes[i] = binary.charCodeAt(i);
-  return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+function b64urlDecode(text) {
+  if (text === "" || !B64URL.test(text))
+    return null;
+  try {
+    const padded = text.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - text.length % 4) % 4);
+    const binary = atob(padded);
+    const out = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i += 1)
+      out[i] = binary.charCodeAt(i);
+    return b64urlEncode(out) === text ? out : null;
+  } catch {
+    return null;
+  }
 }
+function toHex2(bytes) {
+  let out = "";
+  for (const byte of bytes)
+    out += byte.toString(16).padStart(2, "0");
+  return out;
+}
+function assertLineValue(field, value) {
+  if (value.includes(LINE) || value.includes("\r")) {
+    throw new Error(`${field} must not contain a line break`);
+  }
+}
+function isSafeNonNegativeInteger(value) {
+  return Number.isSafeInteger(value) && value >= 0;
+}
+function serializeLines(order, values) {
+  return order.map((field) => {
+    const value = values[field];
+    assertLineValue(field, value);
+    return `${field}${KV}${value}`;
+  }).join(LINE);
+}
+function parseLines(order, text) {
+  const lines = text.split(LINE);
+  if (lines.length !== order.length)
+    return null;
+  const out = {};
+  for (let i = 0; i < order.length; i += 1) {
+    const line = lines[i];
+    const prefix = `${order[i]}${KV}`;
+    if (!line.startsWith(prefix) || line.includes("\r"))
+      return null;
+    out[order[i]] = line.slice(prefix.length);
+  }
+  return out;
+}
+async function secretKeyId(secret) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(secret));
+  return toHex2(new Uint8Array(digest));
+}
+async function importRawEd25519PublicKey(publicKeyB64Url) {
+  const raw = b64urlDecode(publicKeyB64Url);
+  if (raw === null || raw.length !== 32)
+    return null;
+  try {
+    return await crypto.subtle.importKey("raw", raw, { name: ED25519 }, false, [
+      "verify"
+    ]);
+  } catch {
+    return null;
+  }
+}
+async function ed25519Verify(publicKeyB64Url, signatureB64Url, message) {
+  const key2 = await importRawEd25519PublicKey(publicKeyB64Url);
+  const signature = b64urlDecode(signatureB64Url);
+  if (key2 === null || signature === null || signature.length !== 64) {
+    return false;
+  }
+  return crypto.subtle.verify(ED25519, key2, signature, new TextEncoder().encode(message));
+}
+async function ed25519Sign(privateKey, message) {
+  const signature = await crypto.subtle.sign(ED25519, privateKey, new TextEncoder().encode(message));
+  return b64urlEncode(new Uint8Array(signature));
+}
+var PLATFORM_CERTIFICATE_FIELDS = [
+  "fs-certificate",
+  "purpose",
+  "kid",
+  "public-key",
+  "not-before",
+  "not-after",
+  "root-kid"
+];
+var CERTIFICATE_VERSION = "1";
+var PURPOSES = ["request", "webhook"];
+function buildPlatformCertificateText(claims) {
+  if (!PURPOSES.includes(claims.purpose)) {
+    throw new Error("unknown certificate purpose");
+  }
+  if (!KID.test(claims.kid) || !KID.test(claims.rootKid)) {
+    throw new Error("kid and rootKid must match [A-Za-z0-9._-]{1,64}");
+  }
+  if (!isSafeNonNegativeInteger(claims.notBefore) || !isSafeNonNegativeInteger(claims.notAfter)) {
+    throw new Error("notBefore and notAfter must be non-negative integers");
+  }
+  return serializeLines(PLATFORM_CERTIFICATE_FIELDS, {
+    "fs-certificate": CERTIFICATE_VERSION,
+    purpose: claims.purpose,
+    kid: claims.kid,
+    "public-key": claims.publicKey,
+    "not-before": String(claims.notBefore),
+    "not-after": String(claims.notAfter),
+    "root-kid": claims.rootKid
+  });
+}
+async function issuePlatformCertificate(claims, rootPrivateKey) {
+  const text = buildPlatformCertificateText(claims);
+  const signature = await ed25519Sign(rootPrivateKey, text);
+  return `${b64urlEncode(new TextEncoder().encode(text))}.${signature}`;
+}
+function parsePlatformCertificate(wire) {
+  const parts = wire.split(".");
+  if (parts.length !== 2)
+    return null;
+  const textBytes = b64urlDecode(parts[0]);
+  if (textBytes === null)
+    return null;
+  let text;
+  try {
+    text = new TextDecoder("utf-8", { fatal: true }).decode(textBytes);
+  } catch {
+    return null;
+  }
+  const fields = parseLines(PLATFORM_CERTIFICATE_FIELDS, text);
+  if (fields === null || fields["fs-certificate"] !== CERTIFICATE_VERSION) {
+    return null;
+  }
+  const purpose = fields.purpose;
+  const notBefore = /^(0|[1-9][0-9]*)$/.test(fields["not-before"]) ? Number(fields["not-before"]) : NaN;
+  const notAfter = /^(0|[1-9][0-9]*)$/.test(fields["not-after"]) ? Number(fields["not-after"]) : NaN;
+  if (!PURPOSES.includes(purpose) || !KID.test(fields.kid) || !KID.test(fields["root-kid"]) || !isSafeNonNegativeInteger(notBefore) || !isSafeNonNegativeInteger(notAfter)) {
+    return null;
+  }
+  return {
+    claims: {
+      purpose,
+      kid: fields.kid,
+      publicKey: fields["public-key"],
+      notBefore,
+      notAfter,
+      rootKid: fields["root-kid"]
+    },
+    text,
+    signature: parts[1]
+  };
+}
+async function verifyPlatformCertificate(input2) {
+  const codes = REQUEST_SIGNING_V2_ERROR_CODES;
+  const parsed = parsePlatformCertificate(input2.certificate);
+  if (parsed === null)
+    return { ok: false, code: codes.certificateInvalid };
+  const root = input2.roots.find((r) => r.kid === parsed.claims.rootKid);
+  if (root === void 0)
+    return { ok: false, code: codes.unknownPlatformRoot };
+  if (!await ed25519Verify(root.publicKey, parsed.signature, parsed.text)) {
+    return { ok: false, code: codes.certificateInvalid };
+  }
+  if (parsed.claims.purpose !== input2.purpose) {
+    return { ok: false, code: codes.certificateInvalid };
+  }
+  if (await importRawEd25519PublicKey(parsed.claims.publicKey) === null) {
+    return { ok: false, code: codes.certificateInvalid };
+  }
+  const { notBefore, notAfter } = parsed.claims;
+  const skew = REQUEST_SIGNING_V2_CLOCK_SKEW_SECONDS;
+  if (notAfter <= notBefore || notAfter - notBefore > PLATFORM_CERTIFICATE_MAX_LIFETIME_SECONDS || input2.now < notBefore - skew || input2.now > notAfter + skew) {
+    return { ok: false, code: codes.certificateExpired };
+  }
+  return { ok: true, claims: parsed.claims };
+}
+var CANONICAL_SIGNING_FIELDS_V2 = [
+  "fs-request",
+  "method",
+  "path",
+  "query",
+  "body-hash",
+  "request-id",
+  "timestamp",
+  "business-id",
+  "backend-id",
+  "environment-id",
+  "environment-epoch",
+  "route-id",
+  "policy-version",
+  "context-hash",
+  "key-ids",
+  "report-url",
+  "certificate-kid"
+];
+var REQUEST_VERSION = "2";
+function canonicalizeKeyIds(keyIds) {
+  if (keyIds.length === 0 || keyIds.length > REQUEST_SIGNING_V2_MAX_KEY_IDS) {
+    throw new Error(`keyIds must list 1 to ${REQUEST_SIGNING_V2_MAX_KEY_IDS} key ids`);
+  }
+  const sorted = [...keyIds].sort();
+  for (let i = 0; i < sorted.length; i += 1) {
+    if (!HEX_64.test(sorted[i]))
+      throw new Error("malformed key id");
+    if (i > 0 && sorted[i] === sorted[i - 1])
+      throw new Error("duplicate key id");
+  }
+  return sorted.join(",");
+}
+function parseKeyIdsHeader(value) {
+  const ids = value.split(",");
+  try {
+    return canonicalizeKeyIds(ids) === value ? ids : null;
+  } catch {
+    return null;
+  }
+}
+function assertReportUrl(reportUrl) {
+  let url2;
+  try {
+    url2 = new URL(reportUrl);
+  } catch {
+    throw new Error("reportUrl must be an absolute URL");
+  }
+  if (url2.protocol !== "https:" || url2.username !== "" || url2.password !== "") {
+    throw new Error("reportUrl must be https with no user info");
+  }
+}
+function buildCanonicalSigningStringV2(input2) {
+  if (!isSafeNonNegativeInteger(input2.timestamp)) {
+    throw new Error("timestamp must be a non-negative integer");
+  }
+  if (!Number.isSafeInteger(input2.environmentEpoch) || input2.environmentEpoch < 1) {
+    throw new Error("environmentEpoch must be a positive integer");
+  }
+  if (!KID.test(input2.certificateKid))
+    throw new Error("malformed certificateKid");
+  assertReportUrl(input2.reportUrl);
+  return serializeLines(CANONICAL_SIGNING_FIELDS_V2, {
+    "fs-request": REQUEST_VERSION,
+    method: input2.method.toUpperCase(),
+    path: input2.path,
+    query: input2.query,
+    "body-hash": input2.bodyHash,
+    "request-id": input2.requestId,
+    timestamp: String(input2.timestamp),
+    "business-id": input2.businessId,
+    "backend-id": input2.backendId,
+    "environment-id": input2.environmentId,
+    "environment-epoch": String(input2.environmentEpoch),
+    "route-id": input2.routeId,
+    "policy-version": input2.policyVersion,
+    "context-hash": input2.contextHash,
+    "key-ids": canonicalizeKeyIds(input2.keyIds),
+    "report-url": input2.reportUrl,
+    "certificate-kid": input2.certificateKid
+  });
+}
+function signCanonicalStringV2(canonical, privateKey) {
+  return ed25519Sign(privateKey, canonical);
+}
+async function verifyRequestV2(input2) {
+  const codes = REQUEST_SIGNING_V2_ERROR_CODES;
+  const certificate = await verifyPlatformCertificate({
+    certificate: input2.certificate,
+    roots: input2.roots,
+    purpose: "request",
+    now: input2.now
+  });
+  if (!certificate.ok)
+    return certificate;
+  if (input2.signed.certificateKid !== certificate.claims.kid) {
+    return { ok: false, code: codes.badSignature };
+  }
+  let canonical;
+  try {
+    canonical = buildCanonicalSigningStringV2(input2.signed);
+  } catch {
+    return { ok: false, code: codes.badSignature };
+  }
+  if (!await ed25519Verify(certificate.claims.publicKey, input2.signature, canonical)) {
+    return { ok: false, code: codes.badSignature };
+  }
+  const age = input2.now - input2.signed.timestamp;
+  if (age > REQUEST_SIGNING_V2_WINDOW_SECONDS + REQUEST_SIGNING_V2_CLOCK_SKEW_SECONDS || age < -REQUEST_SIGNING_V2_CLOCK_SKEW_SECONDS) {
+    return { ok: false, code: codes.expiredSignature };
+  }
+  if (input2.recomputedBodyHash !== input2.signed.bodyHash) {
+    return { ok: false, code: codes.bodyHashMismatch };
+  }
+  if (!input2.signed.keyIds.includes(input2.ownKeyId)) {
+    return { ok: false, code: codes.keyNotAuthorized };
+  }
+  if (input2.configured.businessId !== void 0 && input2.configured.businessId !== input2.signed.businessId) {
+    return { ok: false, code: codes.businessMismatch };
+  }
+  if (input2.configured.backendId !== input2.signed.backendId) {
+    return { ok: false, code: codes.backendMismatch };
+  }
+  if (input2.configured.environmentId !== input2.signed.environmentId) {
+    return { ok: false, code: codes.environmentMismatch };
+  }
+  return { ok: true, signed: input2.signed };
+}
+var WEBHOOK_SIGNING_FIELDS_V2 = [
+  "fs-webhook",
+  "webhook-id",
+  "timestamp",
+  "business-id",
+  "environment-id",
+  "event-type",
+  "body-hash",
+  "key-ids",
+  "certificate-kid"
+];
+function buildWebhookSigningStringV2(input2) {
+  if (!isSafeNonNegativeInteger(input2.timestamp)) {
+    throw new Error("timestamp must be a non-negative integer");
+  }
+  if (!HEX_64.test(input2.bodyHash))
+    throw new Error("malformed bodyHash");
+  if (!KID.test(input2.certificateKid))
+    throw new Error("malformed certificateKid");
+  return serializeLines(WEBHOOK_SIGNING_FIELDS_V2, {
+    "fs-webhook": "2",
+    "webhook-id": input2.webhookId,
+    timestamp: String(input2.timestamp),
+    "business-id": input2.businessId,
+    "environment-id": input2.environmentId,
+    "event-type": input2.eventType,
+    "body-hash": input2.bodyHash,
+    "key-ids": canonicalizeKeyIds(input2.keyIds),
+    "certificate-kid": input2.certificateKid
+  });
+}
+async function verifyWebhookV2(input2) {
+  const codes = REQUEST_SIGNING_V2_ERROR_CODES;
+  const certificate = await verifyPlatformCertificate({
+    certificate: input2.certificate,
+    roots: input2.roots,
+    purpose: "webhook",
+    now: input2.now
+  });
+  if (!certificate.ok)
+    return certificate;
+  if (input2.signed.certificateKid !== certificate.claims.kid) {
+    return { ok: false, code: codes.badSignature };
+  }
+  let canonical;
+  try {
+    canonical = buildWebhookSigningStringV2(input2.signed);
+  } catch {
+    return { ok: false, code: codes.badSignature };
+  }
+  if (!await ed25519Verify(certificate.claims.publicKey, input2.signature, canonical)) {
+    return { ok: false, code: codes.badSignature };
+  }
+  const age = input2.now - input2.signed.timestamp;
+  if (age > REQUEST_SIGNING_V2_WINDOW_SECONDS + REQUEST_SIGNING_V2_CLOCK_SKEW_SECONDS || age < -REQUEST_SIGNING_V2_CLOCK_SKEW_SECONDS) {
+    return { ok: false, code: codes.expiredSignature };
+  }
+  if (input2.recomputedBodyHash !== input2.signed.bodyHash) {
+    return { ok: false, code: codes.bodyHashMismatch };
+  }
+  if (!input2.signed.keyIds.includes(input2.ownKeyId)) {
+    return { ok: false, code: codes.keyNotAuthorized };
+  }
+  return { ok: true, signed: input2.signed };
+}
+function signWebhookStringV2(canonical, privateKey) {
+  return ed25519Sign(privateKey, canonical);
+}
+var PLATFORM_ROOT_KEYS = Object.freeze({
+  stage: Object.freeze([
+    {
+      kid: "fs-root-stage-2026-12",
+      publicKey: "qygQSHAWRw1lxvX8oRPrCieBG4keLYDli3yX2kHaJwY"
+    },
+    {
+      kid: "fs-root-stage-2027-06b",
+      publicKey: "kUuGifxUkUHkIFQsAP1vAnw8MtAcgy6yCgFjLL4lOB4"
+    }
+  ]),
+  production: Object.freeze([
+    {
+      kid: "fs-root-prod-2026-12",
+      publicKey: "T6ndL57lFfeElh6oKqyO2fRatuE5nCfmykE5or7S5So"
+    },
+    {
+      kid: "fs-root-prod-2027-06b",
+      publicKey: "mh5YApC2qdNFx1HVXSvJ4FeJdbYxWimBVU_jiNlE9H8"
+    }
+  ])
+});
 
 // src/runtime-signing.ts
 var hashBody2 = hashBody;
-var buildCanonicalSigningString2 = buildCanonicalSigningString;
 var hashContextToken2 = hashContextToken;
-var signCanonicalString2 = signCanonicalString;
-var verifyCanonicalSignature2 = verifyCanonicalSignature;
 var secretKeyKind2 = secretKeyKind;
-
-// src/core/errors.ts
-var FartherShoreError = class extends Error {
-  code;
-  /** The HTTP status to answer with, or `null` for a non-HTTP code. */
-  status;
-  /** Present only on a self-minted plan-limit denial. */
-  limitDescriptor;
-  /**
-   * Extra scalar fields the adapters merge into the `{ error: <code> }`
-   * answer. `route_unknown` uses it to name the `routeId` that was not
-   * served: the one fact that tells a stale cache from a real denial.
-   */
-  details;
-  constructor(code, message, options = {}) {
-    if (options.cause === void 0) {
-      super(message);
-    } else {
-      super(message, { cause: options.cause });
+var PINNED_PLATFORM_ROOTS = [
+  ...PLATFORM_ROOT_KEYS.stage,
+  ...PLATFORM_ROOT_KEYS.production
+];
+var secretKeyId2 = secretKeyId;
+var parseKeyIdsHeader2 = parseKeyIdsHeader;
+var buildCanonicalSigningStringV22 = buildCanonicalSigningStringV2;
+var buildWebhookSigningStringV22 = buildWebhookSigningStringV2;
+var signCanonicalStringV22 = signCanonicalStringV2;
+var signWebhookStringV22 = signWebhookStringV2;
+var issuePlatformCertificate2 = issuePlatformCertificate;
+async function checkRequestV2(input2) {
+  const result = await verifyRequestV2({
+    ...input2,
+    configured: {
+      businessId: input2.signed.businessId,
+      backendId: input2.signed.backendId,
+      environmentId: input2.signed.environmentId
     }
-    this.name = "FartherShoreError";
-    this.code = code;
-    if (options.status === void 0) {
-      this.status = statusForCode(code);
-    } else {
-      this.status = options.status;
-    }
-    if (options.limitDescriptor !== void 0) {
-      this.limitDescriptor = options.limitDescriptor;
-    }
-    if (options.details !== void 0) {
-      this.details = options.details;
-    }
-  }
-};
-var FartherShorePermissionError = class extends FartherShoreError {
-  /** The permission key that was required but not held. */
-  requiredPermission;
-  constructor(requiredPermission, message) {
-    super(
-      ErrorCode.PERMISSION_DENIED,
-      message ?? `missing required permission: ${requiredPermission}`
-    );
-    this.name = "FartherShorePermissionError";
-    this.requiredPermission = requiredPermission;
-  }
-};
-function invalidConfiguration(message) {
-  return new FartherShoreError(ErrorCode.INVALID_CONFIGURATION, message);
+  });
+  if (result.ok) return { ok: true };
+  return { ok: false, code: result.code };
 }
-
-// src/core/deadline.ts
-var DEADLINE_MS = {
-  /** Boot-blocking; generous because it runs once and gates startup. */
-  bootstrap: 1e4,
-  /** On the inbound verification path — must not hold a request open. */
-  jwks: 5e3,
-  /** Signing-secret lookup on the webhook receipt path. */
-  webhookSecrets: 5e3,
-  /** Background economic report, retried by the caller. */
-  metering: 1e4,
-  /** Background attested usage callback. */
-  postStreamUsage: 1e4,
-  /** Best-effort heartbeat; never blocks anything. */
-  health: 5e3,
-  /** Boot-time route drift report; fail-open at the caller. */
-  report: 1e4
-};
-var MAX_RESPONSE_BYTES = 1048576;
-var ResponseTooLargeError = class extends Error {
-  constructor(limit) {
-    super(`response body exceeded ${limit} bytes and was cancelled`);
-    this.name = "ResponseTooLargeError";
-  }
-};
-var DeadlineExceededError = class extends Error {
-  operation;
-  constructor(operation2, timeoutMs) {
-    super(`${operation2} exceeded its ${timeoutMs}ms deadline`);
-    this.name = "TimeoutError";
-    this.operation = operation2;
-  }
-};
-async function fetchWithDeadline(fetchImpl, input2, init, operation2, options = {}) {
-  const timeoutMs = options.timeoutMs ?? DEADLINE_MS[operation2];
-  const timeout = AbortSignal.timeout(timeoutMs);
-  let signal = timeout;
-  if (options.callerSignal) {
-    signal = AbortSignal.any([options.callerSignal, timeout]);
-  }
-  try {
-    return await fetchImpl(input2, { ...init, signal });
-  } catch (cause) {
-    if (options.callerSignal?.aborted) throw cause;
-    if (timeout.aborted) throw new DeadlineExceededError(operation2, timeoutMs);
-    throw cause;
-  }
-}
-async function readBoundedText(response, limit = MAX_RESPONSE_BYTES) {
-  const body = response.body;
-  if (!body) {
-    const text = await response.text();
-    if (byteLength(text) > limit) throw new ResponseTooLargeError(limit);
-    return text;
-  }
-  const reader = body.getReader();
-  const chunks = [];
-  let total = 0;
-  try {
-    for (; ; ) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      if (!value) continue;
-      total += value.byteLength;
-      if (total > limit) {
-        await reader.cancel();
-        throw new ResponseTooLargeError(limit);
-      }
-      chunks.push(value);
-    }
-  } finally {
-    reader.releaseLock();
-  }
-  const joined = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    joined.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return new TextDecoder().decode(joined);
-}
-async function readBoundedJson(response, limit = MAX_RESPONSE_BYTES) {
-  return JSON.parse(await readBoundedText(response, limit));
-}
-function byteLength(text) {
-  return new TextEncoder().encode(text).byteLength;
-}
-
-// src/core/jwks.ts
-var DEFAULT_CACHE_TTL_MS = 5 * 6e4;
-var DEFAULT_HARD_STALE_MS = 15 * 6e4;
-var DEFAULT_NEGATIVE_CACHE_MS = 3e4;
-function finiteMsOr(value, fallback) {
-  if (value === void 0) return fallback;
-  if (!Number.isFinite(value) || value < 0) return fallback;
-  return value;
-}
-var MAX_NEGATIVE_KIDS = 1e3;
-var JwksClient = class {
-  jwksUrl;
-  fetchImpl;
-  cacheTtlMs;
-  hardStaleMs;
-  negativeCacheMs;
-  now;
-  onObservation;
-  keysByKid = /* @__PURE__ */ new Map();
-  fetchedAt = 0;
-  hasFetchedOnce = false;
-  inflight = null;
-  negativeKids = /* @__PURE__ */ new Map();
-  constructor(options) {
-    this.jwksUrl = options.jwksUrl;
-    this.fetchImpl = options.fetchImpl ?? globalThis.fetch;
-    this.cacheTtlMs = finiteMsOr(options.cacheTtlMs, DEFAULT_CACHE_TTL_MS);
-    this.hardStaleMs = Math.max(
-      finiteMsOr(options.hardStaleMs, DEFAULT_HARD_STALE_MS),
-      this.cacheTtlMs
-    );
-    this.negativeCacheMs = options.negativeCacheMs ?? DEFAULT_NEGATIVE_CACHE_MS;
-    this.now = options.now ?? (() => Date.now());
-    this.onObservation = options.onObservation;
-  }
-  /**
-   * Resolve a public JWK for `kid`, fail-closed. Throws FartherShoreError with
-   * `jwks_unavailable` (cold cache, or a hard-stale cache whose refresh is
-   * failing) or `unknown_key_id`.
-   */
-  async getKey(kid) {
-    const cached2 = this.keysByKid.get(kid);
-    if (cached2 && !this.isStale()) {
-      this.observe(JWKS_CACHE_STATES.fresh, kid);
-      return cached2;
-    }
-    const negAt = this.negativeKids.get(kid);
-    if (negAt !== void 0 && this.now() - negAt < this.negativeCacheMs) {
-      const warm = this.keysByKid.get(kid);
-      if (warm) {
-        this.assertWithinHardStale();
-        this.observe(this.cacheState(), kid);
-        return warm;
-      }
-      throw new FartherShoreError(
-        ErrorCode.UNKNOWN_KEY_ID,
-        `signing key '${kid}' is not present in the JWKS`
-      );
-    }
-    await this.refresh();
-    const key2 = this.keysByKid.get(kid);
-    if (key2) {
-      this.negativeKids.delete(kid);
-      this.observe(this.cacheState(), kid);
-      return key2;
-    }
-    this.rememberMissingKid(kid);
-    throw new FartherShoreError(
-      ErrorCode.UNKNOWN_KEY_ID,
-      `signing key '${kid}' is not present in the JWKS`
-    );
-  }
-  /** Record a confirmed-missing kid, evicting the oldest if at capacity. */
-  rememberMissingKid(kid) {
-    if (!this.negativeKids.has(kid)) {
-      while (this.negativeKids.size >= MAX_NEGATIVE_KIDS) {
-        const oldest = this.negativeKids.keys().next().value;
-        if (oldest === void 0) break;
-        this.negativeKids.delete(oldest);
-      }
-    }
-    this.negativeKids.set(kid, this.now());
-  }
-  ageMs() {
-    return this.now() - this.fetchedAt;
-  }
-  isStale() {
-    return this.ageMs() >= this.cacheTtlMs;
-  }
-  isHardStale() {
-    return this.ageMs() >= this.hardStaleMs;
-  }
-  /** Current freshness of the cached key set. */
-  cacheState() {
-    if (!this.hasFetchedOnce) return JWKS_CACHE_STATES.cold;
-    if (this.isHardStale()) return JWKS_CACHE_STATES.hardStale;
-    if (this.isStale()) return JWKS_CACHE_STATES.softStale;
-    return JWKS_CACHE_STATES.fresh;
-  }
-  observe(state, kid) {
-    let ageMs = 0;
-    if (this.hasFetchedOnce) ageMs = this.ageMs();
-    const observation = { state, ageMs };
-    if (kid !== void 0) observation.kid = kid;
-    this.onObservation?.(observation);
-  }
-  /** Fail closed when the cached key set is past the hard-stale ceiling. */
-  assertWithinHardStale() {
-    if (!this.isHardStale()) return;
-    this.observe(JWKS_CACHE_STATES.hardStale);
-    throw new FartherShoreError(
-      ErrorCode.JWKS_UNAVAILABLE,
-      `JWKS key set is ${Math.round(this.ageMs() / 1e3)}s old, past the ${Math.round(this.hardStaleMs / 1e3)}s hard-stale limit, and cannot be refreshed; refusing to vouch for keys that may have been revoked`
-    );
-  }
-  /** Single-flight refresh: concurrent callers share one fetch. */
-  async refresh() {
-    if (this.inflight) return this.inflight;
-    this.inflight = this.doFetch().finally(() => {
-      this.inflight = null;
-    });
-    return this.inflight;
-  }
-  async doFetch() {
-    let response;
-    try {
-      response = await fetchWithDeadline(
-        this.fetchImpl,
-        this.jwksUrl,
-        { headers: { [HTTP_HEADER_NAMES.accept]: JSON_CONTENT_TYPE } },
-        "jwks"
-      );
-    } catch (cause) {
-      this.handleRefreshFailure(cause);
-      return;
-    }
-    if (!response.ok) {
-      this.handleRefreshFailure(
-        new Error(`JWKS endpoint returned HTTP ${response.status}`)
-      );
-      return;
-    }
-    let doc;
-    try {
-      doc = await readBoundedJson(response);
-    } catch (cause) {
-      this.handleRefreshFailure(cause);
-      return;
-    }
-    const next = /* @__PURE__ */ new Map();
-    for (const key2 of doc.keys ?? []) {
-      if (typeof key2.kid === "string") next.set(key2.kid, key2);
-    }
-    this.keysByKid = next;
-    this.fetchedAt = this.now();
-    this.hasFetchedOnce = true;
-    this.negativeKids.clear();
-  }
-  /**
-   * BOUNDED stale-while-revalidate. A COLD cache fails closed. A warm cache
-   * inside the soft window swallows the failure and keeps serving. Past the
-   * hard-stale ceiling it fails closed too — availability is worth a bounded
-   * window of degraded trust, not an unbounded one.
-   */
-  handleRefreshFailure(cause) {
-    if (!this.hasFetchedOnce) {
-      this.observe(JWKS_CACHE_STATES.cold);
-      throw new FartherShoreError(
-        ErrorCode.JWKS_UNAVAILABLE,
-        `JWKS unavailable on a cold cache: ${stringifyCause(cause)}`
-      );
-    }
-    if (this.isHardStale()) {
-      this.observe(JWKS_CACHE_STATES.hardStale);
-      throw new FartherShoreError(
-        ErrorCode.JWKS_UNAVAILABLE,
-        `JWKS refresh failed and the cached key set is ${Math.round(this.ageMs() / 1e3)}s old, past the ${Math.round(this.hardStaleMs / 1e3)}s hard-stale limit: ${stringifyCause(cause)}`
-      );
-    }
-    this.observe(JWKS_CACHE_STATES.softStale);
-  }
-};
-function stringifyCause(cause) {
-  if (cause instanceof Error) return cause.message;
-  return String(cause);
+async function checkWebhookV2(input2) {
+  const result = await verifyWebhookV2(input2);
+  if (result.ok) return { ok: true };
+  return { ok: false, code: result.code };
 }
 
 // src/testing/signers.ts
 var TEST_KID = "fs-runtime-test-2026";
-var TEST_JWKS_URL = `https://core.test${RUNTIME_PATHS.jwks}`;
 var TEST_PRIVATE_JWK = {
   kty: "OKP",
   crv: "Ed25519",
@@ -22748,41 +22817,76 @@ var TEST_PUBLIC_JWK = {
   crv: "Ed25519",
   x: "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo"
 };
+var TEST_ROOT_KID = "fs-root-test-2026";
+var TEST_ROOT_PRIVATE_JWK = {
+  kty: "OKP",
+  crv: "Ed25519",
+  d: "OufCj0AlzzQBCq3jOnIyDyWjOCs2v9Oo03zIpbbr93A",
+  x: "51AV2oSHQVlh37fcB-3ly04C5g6hYtlz5lV9sRtM_Xw"
+};
+var TEST_ROOTS = [
+  {
+    kid: TEST_ROOT_KID,
+    publicKey: "51AV2oSHQVlh37fcB-3ly04C5g6hYtlz5lV9sRtM_Xw"
+  }
+];
+var TEST_KEY_ID = "5".repeat(64);
 async function makeSignedRequest(spec = {}) {
   const method = spec.method ?? "POST";
   const path = spec.path ?? "/v1/chat/completions";
   const query = spec.query ?? "";
   const body = spec.body ?? null;
   const streamingExempt = spec.streamingExempt ?? false;
-  const privateJwk = spec.privateJwk ?? TEST_PRIVATE_JWK;
-  const kid = spec.kid ?? TEST_KID;
+  const signer = spec.signer;
+  const privateJwk = spec.privateJwk ?? signer?.privateJwk ?? TEST_PRIVATE_JWK;
+  const kid = spec.kid ?? signer?.kid ?? TEST_KID;
+  let defaultKeyIds = [TEST_KEY_ID];
+  if (signer) defaultKeyIds = [await secretKeyId2(signer.secretKey)];
   let bodyHash = EMPTY_BODY_SHA256;
   if (streamingExempt) {
     bodyHash = STREAMING_EXEMPT_BODY_HASH;
   } else if (body && body.byteLength > 0) {
     bodyHash = await hashBody2(body);
   }
+  const timestamp2 = spec.timestamp ?? Math.floor(Date.now() / 1e3);
   const claim2 = {
     method,
     path,
     query,
     bodyHash,
     requestId: spec.requestId ?? `req_${cryptoRandom()}`,
-    timestamp: spec.timestamp ?? Math.floor(Date.now() / 1e3),
+    timestamp: timestamp2,
     businessId: spec.businessId ?? "biz_test",
     backendId: spec.backendId ?? "be_test",
+    environmentId: spec.environmentId ?? "",
+    environmentEpoch: spec.environmentEpoch ?? 1,
     routeId: spec.routeId ?? "route_test",
     policyVersion: spec.policyVersion ?? "pv_1",
-    // Consumer-principal wave (D3): bind the X-Fs-Context hash into the
-    // canonical string (empty context → SHA-256 of the empty string).
+    // Bind the X-Fs-Context hash (empty context → SHA-256 of "").
     contextHash: await hashContextToken2(spec.contextToken),
-    environmentId: spec.environmentId ?? ""
+    keyIds: [...spec.keyIds ?? defaultKeyIds].sort(),
+    reportUrl: spec.reportUrl ?? "https://api.test/_fs/usage/reports",
+    certificateKid: kid
   };
-  const canonical = buildCanonicalSigningString2(claim2);
-  const signature = await signCanonicalString2(canonical, privateJwk);
+  const certificate = await certify({
+    purpose: "request",
+    kid,
+    publicJwk: privateJwk,
+    rootPrivateJwk: spec.rootPrivateJwk ?? signer?.rootPrivateJwk ?? TEST_ROOT_PRIVATE_JWK,
+    rootKid: spec.rootKid ?? signer?.root.kid ?? TEST_ROOT_KID,
+    timestamp: timestamp2
+  });
+  const signature = await signCanonicalStringV22(
+    buildCanonicalSigningStringV22(claim2),
+    await importSigningKey(privateJwk)
+  );
+  const v2 = REQUEST_SIGNING_HEADER_NAMES;
   const headers = {
-    [RUNTIME_HEADER_NAMES.signature]: signature,
-    [RUNTIME_HEADER_NAMES.keyId]: kid,
+    [v2.signature]: signature,
+    [v2.certificate]: certificate,
+    [v2.keyIds]: claim2.keyIds.join(","),
+    [v2.environmentEpoch]: String(claim2.environmentEpoch),
+    [v2.reportUrl]: claim2.reportUrl,
     [RUNTIME_HEADER_NAMES.requestId]: claim2.requestId,
     [RUNTIME_HEADER_NAMES.timestamp]: String(claim2.timestamp),
     [RUNTIME_HEADER_NAMES.businessId]: claim2.businessId,
@@ -22799,26 +22903,29 @@ async function makeSignedRequest(spec = {}) {
     headers
   };
 }
-function memoryJwks(keys2 = [
-  { ...TEST_PUBLIC_JWK, kid: TEST_KID }
-]) {
-  const fetchImpl = () => Promise.resolve(
-    new Response(JSON.stringify({ keys: keys2 }), {
-      status: 200,
-      headers: { [HTTP_HEADER_NAMES.contentType]: JSON_CONTENT_TYPE }
-    })
+function importSigningKey(privateJwk) {
+  return crypto.subtle.importKey(
+    "jwk",
+    privateJwk,
+    { name: "Ed25519" },
+    false,
+    ["sign"]
   );
-  return new JwksClient({
-    jwksUrl: TEST_JWKS_URL,
-    fetchImpl
-  });
 }
-function unreachableJwks() {
-  const fetchImpl = () => Promise.reject(new Error("network down"));
-  return new JwksClient({
-    jwksUrl: TEST_JWKS_URL,
-    fetchImpl
-  });
+async function certify(input2) {
+  if (!input2.publicJwk.x)
+    throw new Error("the certified key has no public half");
+  return issuePlatformCertificate2(
+    {
+      purpose: input2.purpose,
+      kid: input2.kid,
+      publicKey: input2.publicJwk.x,
+      notBefore: input2.timestamp - 60,
+      notAfter: input2.timestamp + 3600,
+      rootKid: input2.rootKid
+    },
+    await importSigningKey(input2.rootPrivateJwk)
+  );
 }
 function encodeContextToken(claim2) {
   return encodeContextHeader({ ...claim2 });
@@ -22828,189 +22935,22 @@ function generateDevSignerKeys() {
   const privateJwk = privateKey.export({ format: "jwk" });
   const publicJwk = publicKey.export({ format: "jwk" });
   const kid = `fs-dev-${randomBytes(6).toString("hex")}`;
+  const root = generateKeyPairSync("ed25519").privateKey.export({
+    format: "jwk"
+  });
   const secretKey = `${SECRET_KEY_PREFIXES.test}${randomBytes(24).toString("base64url")}`;
   return {
     kid,
     privateJwk,
     publicJwk,
+    root: { kid: `${kid}-root`, publicKey: root.x ?? "" },
+    rootPrivateJwk: root,
     secretKey
   };
 }
 function cryptoRandom() {
   return crypto.randomUUID().replace(/-/g, "").slice(0, 16);
 }
-
-// src/testing/personas.ts
-function definePersona(def) {
-  return def;
-}
-var DEFAULT_PERSONAS = {
-  owner: definePersona({
-    name: "owner",
-    permissions: ["*"],
-    roles: ["owner"],
-    subjectKey: "owner"
-  }),
-  admin: definePersona({
-    name: "admin",
-    permissions: ["*"],
-    roles: ["admin"],
-    subjectKey: "admin"
-  }),
-  // A signed-in member with no grants. Its name is the member subject kind.
-  [SubjectKind.MEMBER]: definePersona({
-    name: SubjectKind.MEMBER,
-    permissions: [],
-    roles: [SubjectKind.MEMBER],
-    subjectKey: SubjectKind.MEMBER
-  }),
-  anonymous: definePersona({ name: "anonymous", anonymous: true })
-};
-function normalizeBody(body) {
-  if (body === null || body === void 0) return null;
-  if (typeof body === "string") return new TextEncoder().encode(body);
-  if (body instanceof Uint8Array) return body;
-  if (body instanceof ArrayBuffer) return new Uint8Array(body);
-  return null;
-}
-function normalizeMethod(method) {
-  return (method ?? "GET").toUpperCase();
-}
-function mergeHeaders(initHeaders, signedHeaders) {
-  const headers = new Headers(initHeaders);
-  for (const [name, value] of Object.entries(signedHeaders)) {
-    headers.set(name, value);
-  }
-  return headers;
-}
-function buildContextClaim(persona, businessId) {
-  const memberId = persona.actor?.id ?? `user_${persona.name}`;
-  const claims = {
-    cv: 2,
-    sub: memberId,
-    subjectKind: SubjectKind.MEMBER,
-    org: persona.orgId ?? "org_dev",
-    // Business binding: the signed-context businessId claim MUST equal the
-    // signed request businessId or verifyRequest rejects it as tamper evidence.
-    businessId,
-    compiledPlanId: persona.compiledPlanId ?? "plan_dev",
-    subscriptionId: persona.subscriptionId ?? "sub_dev",
-    subscriberId: persona.subscriberId ?? "subscriber_dev",
-    environmentId: persona.environmentId ?? null,
-    subjectKey: persona.subjectKey ?? persona.name
-  };
-  if (persona.permissions !== void 0) {
-    claims.permissions = persona.permissions;
-  }
-  if (persona.roles !== void 0) claims.roles = persona.roles;
-  return claims;
-}
-function createPersonaClient(ctx) {
-  if (ctx.mode !== "simulated") {
-    throw new Error(
-      'createPersonaClient: only mode "simulated" is supported; request signing is mandatory. Send requests as a signed persona.'
-    );
-  }
-  function resolve(name) {
-    const persona = ctx.personas.get(name);
-    if (!persona) {
-      throw new Error(
-        `unknown persona "${name}" (known: ${[...ctx.personas.keys()].join(", ")})`
-      );
-    }
-    return persona;
-  }
-  async function buildHeaders(persona, spec) {
-    const method = normalizeMethod(spec.method);
-    const request = {
-      method,
-      path: spec.path ?? "/",
-      query: spec.query ?? "",
-      body: spec.body ?? null,
-      streamingExempt: spec.streamingExempt ?? false,
-      environmentId: persona.environmentId ?? null,
-      businessId: ctx.businessId,
-      backendId: ctx.backendId,
-      routeId: spec.routeId ?? "",
-      privateJwk: ctx.keys.privateJwk,
-      kid: ctx.keys.kid
-    };
-    if (!persona.anonymous) {
-      request.contextToken = encodeContextToken(
-        buildContextClaim(persona, ctx.businessId)
-      );
-    }
-    if (spec.requestId) request.requestId = spec.requestId;
-    if (spec.timestamp !== void 0) request.timestamp = spec.timestamp;
-    const signed = await makeSignedRequest(request);
-    return { ...signed.headers };
-  }
-  function asPersona(name) {
-    const persona = resolve(name);
-    return {
-      persona: name,
-      headers: (spec = {}) => buildHeaders(persona, spec),
-      async fetch(url2, init = {}) {
-        const parsed = new URL(url2);
-        const method = normalizeMethod(init.method);
-        const headers = await buildHeaders(persona, {
-          method,
-          path: parsed.pathname,
-          query: parsed.search.replace(/^\?/, ""),
-          body: normalizeBody(init.body)
-        });
-        const doFetch = ctx.fetchImpl ?? globalThis.fetch;
-        return doFetch(url2, {
-          ...init,
-          method,
-          headers: mergeHeaders(init.headers, headers)
-        });
-      },
-      async inject(req, spec = {}) {
-        const rawUrl = spec.path ?? req.url ?? req.path ?? "/";
-        const qIndex = rawUrl.indexOf("?");
-        let path = rawUrl;
-        let urlQuery = "";
-        if (qIndex !== -1) {
-          path = rawUrl.slice(0, qIndex);
-          urlQuery = rawUrl.slice(qIndex + 1);
-        }
-        const request = {
-          method: normalizeMethod(spec.method ?? req.method),
-          path,
-          query: spec.query ?? urlQuery,
-          body: spec.body ?? null
-        };
-        if (spec.streamingExempt !== void 0) {
-          request.streamingExempt = spec.streamingExempt;
-        }
-        if (spec.routeId) request.routeId = spec.routeId;
-        const headers = await buildHeaders(persona, request);
-        for (const [field, value] of Object.entries(headers)) {
-          req.set(field, value);
-        }
-        return req;
-      }
-    };
-  }
-  return { asPersona, personas: ctx.personas };
-}
-function buildPersonaMap(overrides) {
-  const map2 = /* @__PURE__ */ new Map();
-  for (const [name, def] of Object.entries(DEFAULT_PERSONAS)) {
-    map2.set(name, def);
-  }
-  if (Array.isArray(overrides)) {
-    for (const def of overrides) map2.set(def.name, def);
-  } else if (overrides) {
-    for (const [name, def] of Object.entries(overrides)) {
-      map2.set(name, { ...def, name });
-    }
-  }
-  return map2;
-}
-var CONTEXT_HEADER_NAME = CONTEXT_HEADER;
-var SIGNED_HEADER_NAMES = RUNTIME_HEADER_NAMES;
 
 // src/testing/devGateway.ts
 import { timingSafeEqual } from "node:crypto";
@@ -23762,6 +23702,88 @@ var TOKEN_CATEGORIES = [
   "actual_output",
   "streaming_output"
 ];
+
+// ../contracts/dist/ephemeral-relay.js
+init_zod();
+var EPHEMERAL_RELAY_LEASE_MS = 15 * 60 * 1e3;
+var EPHEMERAL_RELAY_IDLE_TIMEOUT_MS = 30 * 60 * 1e3;
+var EPHEMERAL_RELAY_MAX_BODY_BYTES = 8 * 1024 * 1024;
+var ephemeralRelayTombstoneReasonSchema = external_exports.enum([
+  "environment_deleted",
+  "environment_flashed",
+  "business_deleted"
+]);
+var ephemeralRelayTerminationReasonSchema = external_exports.enum([
+  "environment_deleted",
+  "environment_flashed",
+  "business_deleted",
+  "lease_expired",
+  "replaced"
+]);
+var FORBIDDEN_ENV_TOKENS = /* @__PURE__ */ new Set(["", "prod", "production", "live"]);
+var ephemeralRelayGrantPayloadSchema = external_exports.object({
+  v: external_exports.literal(1),
+  organizationId: external_exports.string().min(1),
+  businessId: external_exports.string().min(1),
+  backendId: external_exports.string().min(1),
+  environmentId: external_exports.string().min(1).refine((v) => !FORBIDDEN_ENV_TOKENS.has(v.trim().toLowerCase()), {
+    message: "Ephemeral relay grants are non-production only."
+  }),
+  environmentEpoch: external_exports.number().int().positive(),
+  keyId: external_exports.string().min(1),
+  issuedAt: external_exports.number().int().nonnegative(),
+  expiresAt: external_exports.number().int().positive(),
+  jti: external_exports.string().min(1)
+}).strict();
+var ephemeralRelayTombstoneRequestSchema = external_exports.object({
+  businessId: external_exports.string().min(1),
+  environmentId: external_exports.string().min(1).refine((v) => !FORBIDDEN_ENV_TOKENS.has(v.trim().toLowerCase()), {
+    message: "Tombstone target must be a concrete non-production environment."
+  }),
+  environmentEpoch: external_exports.number().int().positive(),
+  reason: ephemeralRelayTombstoneReasonSchema
+}).strict();
+var ephemeralRelayFrameSchema = external_exports.discriminatedUnion("type", [
+  external_exports.object({
+    type: external_exports.literal("request"),
+    id: external_exports.string().min(1),
+    method: external_exports.string().min(1),
+    path: external_exports.string().min(1),
+    headers: external_exports.record(external_exports.string(), external_exports.string()),
+    bodyBase64: external_exports.string()
+  }).strict(),
+  external_exports.object({
+    type: external_exports.literal("response"),
+    id: external_exports.string().min(1),
+    status: external_exports.number().int().min(100).max(599),
+    headers: external_exports.record(external_exports.string(), external_exports.string()),
+    bodyBase64: external_exports.string()
+  }).strict(),
+  external_exports.object({
+    type: external_exports.literal("ping"),
+    ts: external_exports.number().int().nonnegative()
+  }).strict(),
+  external_exports.object({
+    type: external_exports.literal("pong"),
+    ts: external_exports.number().int().nonnegative()
+  }).strict(),
+  external_exports.object({
+    type: external_exports.literal("terminated"),
+    reason: ephemeralRelayTerminationReasonSchema
+  }).strict()
+]);
+var ephemeralRelayForwardRequestSchema = external_exports.object({
+  businessId: external_exports.string().min(1),
+  environmentId: external_exports.string().min(1).refine((v) => !FORBIDDEN_ENV_TOKENS.has(v.trim().toLowerCase()), {
+    message: "Ephemeral relay forwarding is non-production only."
+  }),
+  environmentEpoch: external_exports.number().int().positive(),
+  backendId: external_exports.string().min(1),
+  method: external_exports.literal("POST"),
+  path: external_exports.literal("/_fs/webhooks"),
+  headers: external_exports.record(external_exports.string(), external_exports.string()),
+  bodyBase64: external_exports.string()
+}).strict();
 
 // ../contracts/dist/declared-fault.js
 init_zod();
@@ -26416,12 +26438,6 @@ var USAGE_UNIT_DISPLAY_VOCABULARY = Object.freeze([
     family: "ids-headers",
     term: "x-fs-generation",
     pattern: "x-fs-generation",
-    suggest: "stage-only diagnostic header \u2014 never on a public response"
-  },
-  {
-    family: "ids-headers",
-    term: "x-fs-environment-epoch",
-    pattern: "x-fs-environment-epoch",
     suggest: "stage-only diagnostic header \u2014 never on a public response"
   },
   {
@@ -31446,6 +31462,12 @@ var PLATFORM_PERMISSION_CATALOG = {
     defaultRoles: BUILDER_ROLES_AND_SUBSCRIBER,
     delegation: "maker_token"
   }),
+  "organization:manage_networks": permission("organization:manage_networks", {
+    effect: "write",
+    allowedTargetKinds: ORGANIZATION,
+    defaultRoles: OWNER_ADMIN,
+    delegation: "maker_token"
+  }),
   "organization:manage_billing": permission("organization:manage_billing", {
     effect: "write",
     allowedTargetKinds: ORGANIZATION,
@@ -32058,7 +32080,6 @@ var PLATFORM_OPERATION_DEFINITIONS = [
   // live delivery tail. Composes webhook.create / delivery.read / delete.
   { key: "webhook.listen", class: "operate", domain: WEBHOOKS_DOMAIN },
   // Wire v1: issue a replacement signing secret (24 h dual-signing grace).
-  { key: "webhook.rotate_secret", class: "operate", domain: WEBHOOKS_DOMAIN },
   // Send one delivery again (same webhook-id), or every failed / dead
   // delivery of an endpoint in a time range.
   {
@@ -32364,6 +32385,36 @@ var PLATFORM_OPERATION_DEFINITIONS = [
       reason: "served_by_other_command",
       detail: "Run `farthershore auth organization use <id-or-slug>` to change the stored default organization, or pass `--organization <id-or-slug>` on any command for a one-off selection. The dashboard's active-organization cookie is browser-local and is not emulated."
     }
+  },
+  {
+    key: "network.list",
+    class: "operate",
+    domain: "organizations"
+  },
+  {
+    key: "network.create",
+    class: "operate",
+    domain: "organizations"
+  },
+  {
+    key: "network.delete",
+    class: "operate",
+    domain: "organizations"
+  },
+  {
+    key: "network.rules.list",
+    class: "operate",
+    domain: "organizations"
+  },
+  {
+    key: "network.enrollment.issue",
+    class: "operate",
+    domain: "organizations"
+  },
+  {
+    key: "network.connector.revoke",
+    class: "operate",
+    domain: "organizations"
   },
   {
     key: "organization.delete",
@@ -32970,6 +33021,30 @@ var AGENT_OPERATION_AUTHORIZATIONS = {
     permission: "organization:create",
     targetKind: "self"
   },
+  "network.list": {
+    permission: "organization:manage_networks",
+    targetKind: "organization"
+  },
+  "network.create": {
+    permission: "organization:manage_networks",
+    targetKind: "organization"
+  },
+  "network.delete": {
+    permission: "organization:manage_networks",
+    targetKind: "organization"
+  },
+  "network.rules.list": {
+    permission: "organization:manage_networks",
+    targetKind: "organization"
+  },
+  "network.enrollment.issue": {
+    permission: "organization:manage_networks",
+    targetKind: "organization"
+  },
+  "network.connector.revoke": {
+    permission: "organization:manage_networks",
+    targetKind: "organization"
+  },
   "organization.delete": {
     permission: "organization:delete",
     targetKind: "organization"
@@ -33154,10 +33229,6 @@ var AGENT_OPERATION_AUTHORIZATIONS = {
   "webhook.trigger": { permission: "webhook:test", targetKind: "business" },
   "webhook.listen": { permission: "webhook:create", targetKind: "business" },
   "webhook.update": { permission: "webhook:update", targetKind: "business" },
-  "webhook.rotate_secret": {
-    permission: "webhook:update",
-    targetKind: "business"
-  },
   "webhook.delivery.redeliver": {
     permission: "webhook:update",
     targetKind: "business"
@@ -33659,6 +33730,12 @@ var AGENT_HTTP_ROUTE_BINDINGS = [
   business("POST", "/agent/v1/businesses/{businessId}/secret-keys", "createManagedBusinessSecretKey", "secret_key.mint"),
   business("POST", "/agent/v1/businesses/{businessId}/secret-keys/{tokenId}/rotate", "rotateManagedBusinessSecretKey", "secret_key.rotate"),
   business("DELETE", "/agent/v1/businesses/{businessId}/secret-keys/{tokenId}", "revokeManagedBusinessSecretKey", "secret_key.revoke"),
+  operation("GET", "/agent/v1/networks", "listNetworks", "network.list", organization),
+  operation("POST", "/agent/v1/networks", "createNetwork", "network.create", organization),
+  operation("DELETE", "/agent/v1/networks/{networkId}", "deleteNetwork", "network.delete", organization),
+  operation("GET", "/agent/v1/networks/{networkId}/rules", "listNetworkRules", "network.rules.list", organization),
+  operation("POST", "/agent/v1/networks/{networkId}/enrollments", "issueNetworkEnrollment", "network.enrollment.issue", organization),
+  operation("DELETE", "/agent/v1/networks/{networkId}/connectors/{credentialId}", "revokeNetworkConnector", "network.connector.revoke", organization),
   operation("GET", "/v1/backends/{backendId}/readiness", "getManagedBackendReadiness", "backend.status.read", { kind: "indirect_business", resource: "backend", parameter: "backendId" }),
   business("GET", "/agent/v1/businesses/{businessId}/usage", "getManagedBusinessUsage", "usage.read"),
   business("GET", "/agent/v1/businesses/{businessId}/usage-limits", "listManagedBusinessUsageLimits", "usage.read"),
@@ -33684,7 +33761,6 @@ var AGENT_HTTP_ROUTE_BINDINGS = [
   business("GET", "/agent/v1/businesses/{businessId}/webhooks/{webhookId}/deliveries/{deliveryId}", "getWebhookDelivery", "webhook.delivery.read"),
   business("GET", "/agent/v1/businesses/{businessId}/webhooks/{webhookId}/deliveries/{deliveryId}/payload", "getWebhookDeliveryPayload", "webhook.delivery.payload.read"),
   business("POST", "/agent/v1/businesses/{businessId}/webhooks/{webhookId}/test", "testWebhookEndpoint", "webhook.test"),
-  business("POST", "/agent/v1/businesses/{businessId}/webhooks/{webhookId}/rotate-secret", "rotateWebhookEndpointSecret", "webhook.rotate_secret"),
   business("POST", "/agent/v1/businesses/{businessId}/webhooks/{webhookId}/deliveries/{deliveryId}/redeliver", "redeliverWebhookDelivery", "webhook.delivery.redeliver"),
   business("POST", "/agent/v1/businesses/{businessId}/webhooks/{webhookId}/redeliver", "redeliverWebhookDeliveries", "webhook.redeliver"),
   business("GET", "/agent/v1/businesses/{businessId}/webhook-event-types", "listWebhookEventTypes", "webhook.event_type.read"),
@@ -33813,15 +33889,15 @@ function resolverTargetKind(target) {
 function valueSelectionKeys(selection) {
   return selection.kind === "boolean" ? [selection.true, selection.false] : Object.values(selection.values);
 }
-function selectorOperationKeys(selector) {
-  if (selector.kind === "fixed")
-    return [selector.operationKey];
-  if (selector.kind === "body_value") {
-    return valueSelectionKeys(selector.selection);
+function selectorOperationKeys(selector2) {
+  if (selector2.kind === "fixed")
+    return [selector2.operationKey];
+  if (selector2.kind === "body_value") {
+    return valueSelectionKeys(selector2.selection);
   }
-  const keys2 = Object.values(selector.fields).flatMap((field) => typeof field === "string" ? [field] : valueSelectionKeys(field));
-  if (selector.otherFields)
-    keys2.push(selector.otherFields);
+  const keys2 = Object.values(selector2.fields).flatMap((field) => typeof field === "string" ? [field] : valueSelectionKeys(field));
+  if (selector2.otherFields)
+    keys2.push(selector2.otherFields);
   return [...new Set(keys2)];
 }
 function validateOperationBinding(authorization, signature) {
@@ -33838,8 +33914,8 @@ function validateOperationBinding(authorization, signature) {
       throw new Error(`${signature} target ${targetKind} does not match ${operationKey} target ${catalogAuthorization.targetKind}`);
     }
   }
-  const { selector, operationKeys } = authorization;
-  if (!selector) {
+  const { selector: selector2, operationKeys } = authorization;
+  if (!selector2) {
     if (operationKeys.length > 1) {
       throw new Error(`${signature} binds several operations but declares no selector`);
     }
@@ -33848,7 +33924,7 @@ function validateOperationBinding(authorization, signature) {
   if (operationKeys.length === 1) {
     throw new Error(`${signature} binds one operation; drop its selector`);
   }
-  const selectable = new Set(selectorOperationKeys(selector));
+  const selectable = new Set(selectorOperationKeys(selector2));
   for (const operationKey of selectable) {
     if (!operationKeys.includes(operationKey)) {
       throw new Error(`${signature} selector picks ${operationKey}, which the binding does not name`);
@@ -33857,7 +33933,7 @@ function validateOperationBinding(authorization, signature) {
   for (const operationKey of operationKeys) {
     if (selectable.has(operationKey))
       continue;
-    const fixed = selector.kind === "fixed" ? operationAuthorizationFor(selector.operationKey) : void 0;
+    const fixed = selector2.kind === "fixed" ? operationAuthorizationFor(selector2.operationKey) : void 0;
     const alias = operationAuthorizationFor(operationKey);
     if (!fixed || !alias || fixed.permission !== alias.permission || fixed.targetKind !== alias.targetKind) {
       throw new Error(`${signature} names ${operationKey}, which its selector can never pick`);
@@ -34850,6 +34926,8 @@ var AGENT_CONVERGENT_WRITE_OPERATION_KEYS = [
   "notification.preferences.update",
   "org_maker_token.revoke",
   "organization.delete",
+  "network.delete",
+  "network.connector.revoke",
   "organization.invitation.accept",
   "organization.invitation.revoke",
   "organization.member.remove",
@@ -34887,7 +34965,6 @@ var AGENT_NO_AUTOMATIC_RETRY_OPERATION_KEYS = [
   "webhook.create",
   "webhook.test",
   "webhook.trigger",
-  "webhook.rotate_secret",
   // Each call queues another send; read the delivery log before repeating.
   "webhook.delivery.redeliver",
   "webhook.redeliver",
@@ -34906,6 +34983,8 @@ var AGENT_NO_AUTOMATIC_RETRY_OPERATION_KEYS = [
   "persona.bootstrap",
   "persona.rotate",
   "organization.create",
+  "network.create",
+  "network.enrollment.issue",
   "organization.role.create",
   // A repeated create lands on the subscriber's unique roleKey guard.
   "consumer.role.create",
@@ -36226,6 +36305,163 @@ var environmentBranchSchema = external_exports.string().refine((branch) => {
 // ../contracts/dist/index.js
 init_billing_months();
 
+// ../contracts/dist/backend-connections.js
+init_zod();
+var PRODUCTION_ENVIRONMENT_SCOPE = "prod";
+var selector = external_exports.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]*$/);
+var secretKeyAuthoritySchema = external_exports.object({
+  organizationId: selector,
+  businessId: selector,
+  backendId: selector.optional(),
+  environmentId: selector.optional()
+}).strict();
+var deploymentTargetSchema = external_exports.object({
+  backend: selector,
+  environment: selector.refine((value) => value !== "all" && value !== "non-production", "Expected one explicit environment")
+}).strict();
+var resolvedDeploymentIdentitySchema = external_exports.object({
+  organizationId: selector,
+  businessId: selector,
+  backendId: selector,
+  /** BusinessEnvironment.id, or the production scope with Business.environmentEpoch. */
+  environmentId: external_exports.union([
+    external_exports.literal(PRODUCTION_ENVIRONMENT_SCOPE),
+    selector.refine((value) => !["production", "all", "non-production"].includes(value), "Expected an environment id or the production scope")
+  ]),
+  environmentVersion: external_exports.number().int().nonnegative()
+}).strict().readonly();
+var BACKEND_CONNECTION_ERROR_CODES = [
+  "TARGET_REQUIRED",
+  "TARGET_AMBIGUOUS",
+  "TARGET_UNKNOWN",
+  "ENVIRONMENT_INACTIVE",
+  "IDENTITY_MISMATCH",
+  "NETWORK_LIMIT_REACHED",
+  "NETWORK_SCOPE_MISMATCH",
+  "RULE_CONFLICT",
+  "OUTCOME_UNCERTAIN"
+];
+var backendConnectionErrorCodeSchema = external_exports.enum(BACKEND_CONNECTION_ERROR_CODES);
+var networkLimitReachedSchema = external_exports.object({
+  code: external_exports.literal("NETWORK_LIMIT_REACHED"),
+  plan: external_exports.enum(["starter", "pro", "scale"]),
+  limit: external_exports.number().int().nonnegative().max(10),
+  upgradeHint: external_exports.string().min(1)
+}).strict();
+var backendConnectionErrorSchema = external_exports.union([
+  networkLimitReachedSchema,
+  external_exports.object({
+    code: external_exports.enum(BACKEND_CONNECTION_ERROR_CODES.filter((code) => code !== "NETWORK_LIMIT_REACHED"))
+  }).strict()
+]);
+var runtimeSessionSchema = external_exports.object({
+  id: selector,
+  identity: resolvedDeploymentIdentitySchema,
+  expiresAt: external_exports.iso.datetime()
+}).strict();
+var scopeShape = external_exports.discriminatedUnion("scope", [
+  external_exports.object({ scope: external_exports.literal("org") }).strict(),
+  external_exports.object({ scope: external_exports.literal("business"), businessId: selector }).strict()
+]);
+var networkFields = {
+  id: selector,
+  organizationId: selector,
+  name: external_exports.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/),
+  state: external_exports.enum(["active", "grace", "suspended"]),
+  graceUntil: external_exports.iso.datetime().nullable()
+};
+var networkSchema = external_exports.union(scopeShape.options.map((option) => option.extend(networkFields).strict()));
+var createNetworkRequestSchema = external_exports.union(scopeShape.options.map((option) => option.extend({ organizationId: selector, name: networkFields.name }).strict()));
+var listNetworksRequestSchema = external_exports.object({ organizationId: selector }).strict();
+var listNetworksResponseSchema = external_exports.object({ data: external_exports.array(networkSchema) }).strict();
+var localTargetUrlSchema = external_exports.string().refine((value) => {
+  if (!/^https?:\/\/(?:\[[0-9a-fA-F:]+\]|[A-Za-z0-9.-]+):[0-9]+\/?$/.test(value))
+    return false;
+  try {
+    const url2 = new URL(value);
+    const port = Number(value.match(/:([0-9]+)\/?$/)?.[1]);
+    return !!url2.hostname && port > 0 && port <= 65535 && !url2.username && !url2.password;
+  } catch {
+    return false;
+  }
+}, "Expected an HTTP(S) host and explicit port");
+var ingressRuleSchema = external_exports.object({
+  id: selector,
+  networkId: selector,
+  identity: resolvedDeploymentIdentitySchema,
+  localTargetUrl: localTargetUrlSchema
+}).strict();
+var prepareIngressRuleRequestSchema = external_exports.object({
+  networkId: selector,
+  target: deploymentTargetSchema,
+  localTargetUrl: localTargetUrlSchema
+}).strict();
+var removeIngressRuleRequestSchema = external_exports.object({
+  networkId: selector,
+  ruleId: selector,
+  identity: resolvedDeploymentIdentitySchema
+}).strict();
+var removeIngressRuleResponseSchema = external_exports.object({ ruleId: selector, removed: external_exports.literal(true) }).strict();
+var ingressRuleStatusRequestSchema = external_exports.object({ networkId: selector, ruleId: selector }).strict();
+var ingressRuleStatusResponseSchema = external_exports.object({
+  rule: ingressRuleSchema,
+  state: external_exports.enum(["pending", "serving", "stopped", "removed"])
+}).strict();
+var tunnelEntitlementSchema = external_exports.object({
+  networks: external_exports.number().int().min(0).max(10),
+  businessScoped: external_exports.boolean()
+}).strict();
+
+// src/core/errors.ts
+var FartherShoreError = class extends Error {
+  code;
+  /** The HTTP status to answer with, or `null` for a non-HTTP code. */
+  status;
+  /** Present only on a self-minted plan-limit denial. */
+  limitDescriptor;
+  /**
+   * Extra scalar fields the adapters merge into the `{ error: <code> }`
+   * answer. `route_unknown` uses it to name the `routeId` that was not
+   * served: the one fact that tells a stale cache from a real denial.
+   */
+  details;
+  constructor(code, message, options = {}) {
+    if (options.cause === void 0) {
+      super(message);
+    } else {
+      super(message, { cause: options.cause });
+    }
+    this.name = "FartherShoreError";
+    this.code = code;
+    if (options.status === void 0) {
+      this.status = statusForCode(code);
+    } else {
+      this.status = options.status;
+    }
+    if (options.limitDescriptor !== void 0) {
+      this.limitDescriptor = options.limitDescriptor;
+    }
+    if (options.details !== void 0) {
+      this.details = options.details;
+    }
+  }
+};
+var FartherShorePermissionError = class extends FartherShoreError {
+  /** The permission key that was required but not held. */
+  requiredPermission;
+  constructor(requiredPermission, message) {
+    super(
+      ErrorCode.PERMISSION_DENIED,
+      message ?? `missing required permission: ${requiredPermission}`
+    );
+    this.name = "FartherShorePermissionError";
+    this.requiredPermission = requiredPermission;
+  }
+};
+function invalidConfiguration(message) {
+  return new FartherShoreError(ErrorCode.INVALID_CONFIGURATION, message);
+}
+
 // src/core/logger.ts
 var consoleLogger = {
   warn(message, fields) {
@@ -36412,7 +36648,6 @@ function compareKeys(a, b) {
 // src/testing/devGateway.ts
 init_route_canon();
 var DEV_CORE_URL = "https://dev-gateway.farthershore.local";
-var DEV_JWKS_URL = `${DEV_CORE_URL}${RUNTIME_PATHS.jwks}`;
 var DEV_METERING_ENDPOINT = `${DEV_CORE_URL}${RUNTIME_PATHS.meteringEvents}`;
 function createDevGateway(options) {
   if (options.mode !== "simulated") {
@@ -36450,7 +36685,9 @@ function createDevGateway(options) {
     operations: ["gateway_verification", "metering", "health"],
     verification: {
       required: true,
-      jwksUrl: DEV_JWKS_URL,
+      // Bootstrap still names a key-set URL; this SDK does not read it.
+      // Still on the bootstrap wire for the Python and Rust SDKs; unused here.
+      jwksUrl: `${DEV_CORE_URL}/.well-known/jwks.json`,
       clockSkewSeconds: 5,
       replayWindowSeconds: 300,
       headerNames: RUNTIME_HEADER_NAMES
@@ -36482,16 +36719,10 @@ function createDevGateway(options) {
     },
     refreshAfterSeconds: 3600
   };
-  const jwksDoc = {
-    keys: [{ ...options.keys.publicJwk, kid: options.keys.kid }]
-  };
   const fetchImpl = async (input2, init) => {
     const url2 = requestUrl(input2);
     if (url2.includes(RUNTIME_PATHS.bootstrap)) {
       return json2(bootstrap);
-    }
-    if (url2.includes(RUNTIME_PATHS.jwks) || url2.includes("jwks")) {
-      return json2(jwksDoc);
     }
     if (url2.includes(RUNTIME_PATHS.meteringEvents)) {
       const request = new Request(input2, init);
@@ -36541,8 +36772,7 @@ function createDevGateway(options) {
     bootstrap,
     reportUsageEvents,
     businessId,
-    backendId,
-    jwksUrl: DEV_JWKS_URL
+    backendId
   };
 }
 function requestUrl(input2) {
@@ -36656,9 +36886,269 @@ function validPostStreamUsage(value) {
   ) && optional2(value.signature, (v) => boundedString(v, 1));
 }
 
+// src/testing/personas.ts
+function definePersona(def) {
+  return def;
+}
+var DEFAULT_PERSONAS = {
+  owner: definePersona({
+    name: "owner",
+    permissions: ["*"],
+    roles: ["owner"],
+    subjectKey: "owner"
+  }),
+  admin: definePersona({
+    name: "admin",
+    permissions: ["*"],
+    roles: ["admin"],
+    subjectKey: "admin"
+  }),
+  // A signed-in member with no grants. Its name is the member subject kind.
+  [SubjectKind.MEMBER]: definePersona({
+    name: SubjectKind.MEMBER,
+    permissions: [],
+    roles: [SubjectKind.MEMBER],
+    subjectKey: SubjectKind.MEMBER
+  }),
+  anonymous: definePersona({ name: "anonymous", anonymous: true })
+};
+function normalizeBody(body) {
+  if (body === null || body === void 0) return null;
+  if (typeof body === "string") return new TextEncoder().encode(body);
+  if (body instanceof Uint8Array) return body;
+  if (body instanceof ArrayBuffer) return new Uint8Array(body);
+  return null;
+}
+function normalizeMethod(method) {
+  return (method ?? "GET").toUpperCase();
+}
+function mergeHeaders(initHeaders, signedHeaders) {
+  const headers = new Headers(initHeaders);
+  for (const [name, value] of Object.entries(signedHeaders)) {
+    headers.set(name, value);
+  }
+  return headers;
+}
+function buildContextClaim(persona, businessId) {
+  const memberId = persona.actor?.id ?? `user_${persona.name}`;
+  const claims = {
+    cv: 2,
+    sub: memberId,
+    subjectKind: SubjectKind.MEMBER,
+    org: persona.orgId ?? "org_dev",
+    // Business binding: the signed-context businessId claim MUST equal the
+    // signed request businessId or verifyRequest rejects it as tamper evidence.
+    businessId,
+    compiledPlanId: persona.compiledPlanId ?? "plan_dev",
+    subscriptionId: persona.subscriptionId ?? "sub_dev",
+    subscriberId: persona.subscriberId ?? "subscriber_dev",
+    environmentId: persona.environmentId ?? null,
+    subjectKey: persona.subjectKey ?? persona.name
+  };
+  if (persona.permissions !== void 0) {
+    claims.permissions = persona.permissions;
+  }
+  if (persona.roles !== void 0) claims.roles = persona.roles;
+  return claims;
+}
+function createPersonaClient(ctx) {
+  if (ctx.mode !== "simulated") {
+    throw new Error(
+      'createPersonaClient: only mode "simulated" is supported; request signing is mandatory. Send requests as a signed persona.'
+    );
+  }
+  function resolve(name) {
+    const persona = ctx.personas.get(name);
+    if (!persona) {
+      throw new Error(
+        `unknown persona "${name}" (known: ${[...ctx.personas.keys()].join(", ")})`
+      );
+    }
+    return persona;
+  }
+  async function buildHeaders(persona, spec) {
+    const method = normalizeMethod(spec.method);
+    const request = {
+      method,
+      path: spec.path ?? "/",
+      query: spec.query ?? "",
+      body: spec.body ?? null,
+      streamingExempt: spec.streamingExempt ?? false,
+      environmentId: persona.environmentId ?? null,
+      businessId: ctx.businessId,
+      backendId: ctx.backendId,
+      routeId: spec.routeId ?? "",
+      signer: ctx.keys,
+      // Late usage reports go to the in-process gateway.
+      reportUrl: DEV_METERING_ENDPOINT
+    };
+    if (!persona.anonymous) {
+      request.contextToken = encodeContextToken(
+        buildContextClaim(persona, ctx.businessId)
+      );
+    }
+    if (spec.requestId) request.requestId = spec.requestId;
+    if (spec.timestamp !== void 0) request.timestamp = spec.timestamp;
+    const signed = await makeSignedRequest(request);
+    return { ...signed.headers };
+  }
+  function asPersona(name) {
+    const persona = resolve(name);
+    return {
+      persona: name,
+      headers: (spec = {}) => buildHeaders(persona, spec),
+      async fetch(url2, init = {}) {
+        const parsed = new URL(url2);
+        const method = normalizeMethod(init.method);
+        const headers = await buildHeaders(persona, {
+          method,
+          path: parsed.pathname,
+          query: parsed.search.replace(/^\?/, ""),
+          body: normalizeBody(init.body)
+        });
+        const doFetch = ctx.fetchImpl ?? globalThis.fetch;
+        return doFetch(url2, {
+          ...init,
+          method,
+          headers: mergeHeaders(init.headers, headers)
+        });
+      },
+      async inject(req, spec = {}) {
+        const rawUrl = spec.path ?? req.url ?? req.path ?? "/";
+        const qIndex = rawUrl.indexOf("?");
+        let path = rawUrl;
+        let urlQuery = "";
+        if (qIndex !== -1) {
+          path = rawUrl.slice(0, qIndex);
+          urlQuery = rawUrl.slice(qIndex + 1);
+        }
+        const request = {
+          method: normalizeMethod(spec.method ?? req.method),
+          path,
+          query: spec.query ?? urlQuery,
+          body: spec.body ?? null
+        };
+        if (spec.streamingExempt !== void 0) {
+          request.streamingExempt = spec.streamingExempt;
+        }
+        if (spec.routeId) request.routeId = spec.routeId;
+        const headers = await buildHeaders(persona, request);
+        for (const [field, value] of Object.entries(headers)) {
+          req.set(field, value);
+        }
+        return req;
+      }
+    };
+  }
+  return { asPersona, personas: ctx.personas };
+}
+function buildPersonaMap(overrides) {
+  const map2 = /* @__PURE__ */ new Map();
+  for (const [name, def] of Object.entries(DEFAULT_PERSONAS)) {
+    map2.set(name, def);
+  }
+  if (Array.isArray(overrides)) {
+    for (const def of overrides) map2.set(def.name, def);
+  } else if (overrides) {
+    for (const [name, def] of Object.entries(overrides)) {
+      map2.set(name, { ...def, name });
+    }
+  }
+  return map2;
+}
+var CONTEXT_HEADER_NAME = CONTEXT_HEADER;
+var SIGNED_HEADER_NAMES = RUNTIME_HEADER_NAMES;
+
 // src/testing/devRuntime.ts
-import { appendFileSync, existsSync, mkdirSync as mkdirSync2, readFileSync as readFileSync2 } from "node:fs";
+import { appendFileSync, existsSync as existsSync2, mkdirSync as mkdirSync2, readFileSync as readFileSync3 } from "node:fs";
 import { dirname as dirname2 } from "node:path";
+
+// src/core/deadline.ts
+var DEADLINE_MS = {
+  /** Boot-blocking; generous because it runs once and gates startup. */
+  bootstrap: 1e4,
+  /** On the inbound verification path — must not hold a request open. */
+  jwks: 5e3,
+  /** Signing-secret lookup on the webhook receipt path. */
+  webhookSecrets: 5e3,
+  /** Background economic report, retried by the caller. */
+  metering: 1e4,
+  /** Background attested usage callback. */
+  postStreamUsage: 1e4,
+  /** Best-effort heartbeat; never blocks anything. */
+  health: 5e3,
+  /** Boot-time route drift report; fail-open at the caller. */
+  report: 1e4
+};
+var MAX_RESPONSE_BYTES = 1048576;
+var ResponseTooLargeError = class extends Error {
+  constructor(limit) {
+    super(`response body exceeded ${limit} bytes and was cancelled`);
+    this.name = "ResponseTooLargeError";
+  }
+};
+var DeadlineExceededError = class extends Error {
+  operation;
+  constructor(operation2, timeoutMs) {
+    super(`${operation2} exceeded its ${timeoutMs}ms deadline`);
+    this.name = "TimeoutError";
+    this.operation = operation2;
+  }
+};
+async function fetchWithDeadline(fetchImpl, input2, init, operation2, options = {}) {
+  const timeoutMs = options.timeoutMs ?? DEADLINE_MS[operation2];
+  const timeout = AbortSignal.timeout(timeoutMs);
+  let signal = timeout;
+  if (options.callerSignal) {
+    signal = AbortSignal.any([options.callerSignal, timeout]);
+  }
+  try {
+    return await fetchImpl(input2, { ...init, signal });
+  } catch (cause) {
+    if (options.callerSignal?.aborted) throw cause;
+    if (timeout.aborted) throw new DeadlineExceededError(operation2, timeoutMs);
+    throw cause;
+  }
+}
+async function readBoundedText(response, limit = MAX_RESPONSE_BYTES) {
+  const body = response.body;
+  if (!body) {
+    const text = await response.text();
+    if (byteLength(text) > limit) throw new ResponseTooLargeError(limit);
+    return text;
+  }
+  const reader = body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    for (; ; ) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      total += value.byteLength;
+      if (total > limit) {
+        await reader.cancel();
+        throw new ResponseTooLargeError(limit);
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const joined = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    joined.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new TextDecoder().decode(joined);
+}
+async function readBoundedJson(response, limit = MAX_RESPONSE_BYTES) {
+  return JSON.parse(await readBoundedText(response, limit));
+}
+function byteLength(text) {
+  return new TextEncoder().encode(text).byteLength;
+}
 
 // src/core/trim-trailing-slashes.ts
 function trimTrailingSlashes(value) {
@@ -36854,105 +37344,6 @@ function stringify2(cause) {
   return String(cause);
 }
 
-// ../contracts/dist/webhooks/standard-webhooks.js
-import { createHmac, randomBytes as randomBytes2, timingSafeEqual as timingSafeEqual2 } from "node:crypto";
-var WEBHOOK_ID_HEADER = "webhook-id";
-var WEBHOOK_TIMESTAMP_HEADER = "webhook-timestamp";
-var WEBHOOK_SIGNATURE_HEADER = "webhook-signature";
-var WEBHOOK_SIGNATURE_VERSION = "v1";
-var WEBHOOK_TIMESTAMP_TOLERANCE_SECONDS = 300;
-var WEBHOOK_SECRET_PREFIX = "fswh_";
-function webhookSecretKeyBytes(secret) {
-  const key2 = secret.startsWith(WEBHOOK_SECRET_PREFIX) ? Buffer.from(secret.slice(WEBHOOK_SECRET_PREFIX.length), "base64") : secret.startsWith("whsec_") ? Buffer.from(secret.slice("whsec_".length), "base64") : Buffer.from(secret, "utf8");
-  if (key2.length === 0) {
-    throw new Error("webhook secret resolves to an empty signing key \u2014 the configured secret must be a non-empty fswh_ value");
-  }
-  return key2;
-}
-function webhookSignedContent(id, timestamp2, body) {
-  return `${id}.${timestamp2}.${body}`;
-}
-function signWebhookContent(secret, id, timestamp2, body) {
-  const mac3 = createHmac("sha256", webhookSecretKeyBytes(secret)).update(webhookSignedContent(id, timestamp2, body)).digest("base64");
-  return `${WEBHOOK_SIGNATURE_VERSION},${mac3}`;
-}
-function signWebhook(input2) {
-  if (input2.secrets.length === 0) {
-    throw new Error("signWebhook: at least one secret is required");
-  }
-  const signature = input2.secrets.map((secret) => signWebhookContent(secret, input2.id, input2.timestamp, input2.body)).join(" ");
-  return {
-    [WEBHOOK_ID_HEADER]: input2.id,
-    [WEBHOOK_TIMESTAMP_HEADER]: String(input2.timestamp),
-    [WEBHOOK_SIGNATURE_HEADER]: signature
-  };
-}
-function readHeader(headers, name) {
-  if (typeof headers.get === "function") {
-    return headers.get(name) ?? void 0;
-  }
-  const record2 = headers;
-  const direct = record2[name] ?? record2[name.toLowerCase()];
-  if (direct !== void 0)
-    return Array.isArray(direct) ? direct[0] : direct;
-  const lower = name.toLowerCase();
-  for (const key2 of Object.keys(record2)) {
-    if (key2.toLowerCase() === lower) {
-      const value = record2[key2];
-      return Array.isArray(value) ? value[0] : value;
-    }
-  }
-  return void 0;
-}
-function parseWebhookSignatureHeader(header) {
-  const macs = [];
-  for (const entry of header.split(" ")) {
-    if (entry.length === 0)
-      continue;
-    const comma = entry.indexOf(",");
-    if (comma <= 0)
-      continue;
-    if (entry.slice(0, comma) !== WEBHOOK_SIGNATURE_VERSION)
-      continue;
-    macs.push(entry.slice(comma + 1));
-  }
-  return macs;
-}
-function verifyWebhook(input2) {
-  const id = readHeader(input2.headers, WEBHOOK_ID_HEADER);
-  const timestampRaw = readHeader(input2.headers, WEBHOOK_TIMESTAMP_HEADER);
-  const signatureRaw = readHeader(input2.headers, WEBHOOK_SIGNATURE_HEADER);
-  if (!id || !timestampRaw || !signatureRaw) {
-    return { ok: false, reason: "missing_headers" };
-  }
-  if (!/^\d{1,12}$/.test(timestampRaw)) {
-    return { ok: false, reason: "invalid_timestamp" };
-  }
-  const timestamp2 = Number(timestampRaw);
-  const nowSeconds = Math.floor((input2.now ?? Date.now)() / 1e3);
-  const tolerance = input2.toleranceSeconds ?? WEBHOOK_TIMESTAMP_TOLERANCE_SECONDS;
-  if (Math.abs(nowSeconds - timestamp2) > tolerance) {
-    return { ok: false, reason: "timestamp_out_of_tolerance" };
-  }
-  const body = typeof input2.body === "string" ? input2.body : Buffer.from(input2.body).toString("utf8");
-  const presented = parseWebhookSignatureHeader(signatureRaw).map((mac3) => Buffer.from(mac3, "base64"));
-  for (const secret of input2.secrets) {
-    let keyBytes;
-    try {
-      keyBytes = webhookSecretKeyBytes(secret);
-    } catch {
-      continue;
-    }
-    const expected = Buffer.from(createHmac("sha256", keyBytes).update(webhookSignedContent(id, timestamp2, body)).digest("base64"), "base64");
-    for (const candidate of presented) {
-      if (candidate.length === expected.length && timingSafeEqual2(candidate, expected)) {
-        return { ok: true, id, timestamp: timestamp2 };
-      }
-    }
-  }
-  return { ok: false, reason: "no_matching_signature" };
-}
-
 // src/webhooks/types.ts
 var WEBHOOK_EVENT_NAMES2 = [
   WebhookEventType.SUBSCRIPTION_CREATED,
@@ -36970,14 +37361,121 @@ var WEBHOOK_EVENT_NAMES2 = [
   WebhookEventType.CUSTOMER_MEMBER_UPDATED,
   WebhookEventType.CUSTOMER_MEMBER_REMOVED
 ];
-var WEBHOOK_ID_HEADER2 = WEBHOOK_HEADER_NAMES.id;
-var WEBHOOK_TIMESTAMP_HEADER2 = WEBHOOK_HEADER_NAMES.timestamp;
-var WEBHOOK_SIGNATURE_HEADER2 = WEBHOOK_HEADER_NAMES.signature;
+var WEBHOOK_ID_HEADER = WEBHOOK_HEADER_NAMES.id;
+var WEBHOOK_TIMESTAMP_HEADER = WEBHOOK_HEADER_NAMES.timestamp;
+var WEBHOOK_SIGNATURE_HEADER = WEBHOOK_HEADER_NAMES.signature;
 var WEBHOOK_EVENT_HEADER = WEBHOOK_HEADER_NAMES.event;
 
 // src/webhooks/index.ts
-function verifyWebhook2(input2) {
-  return verifyWebhook(input2);
+async function verifyWebhook(input2) {
+  try {
+    return await verifyWebhookFor(
+      input2,
+      await secretKeyId2(input2.secretKey),
+      input2.roots ?? PINNED_PLATFORM_ROOTS
+    );
+  } catch {
+    return refusal(WebhookVerificationReason.NO_MATCHING_SIGNATURE, "error");
+  }
+}
+function refusal(reason, detail) {
+  return { ok: false, reason, detail };
+}
+function headerOf(headers, name) {
+  if (headers instanceof Headers) return headers.get(name) ?? void 0;
+  const wanted = name.toLowerCase();
+  for (const [key2, value] of Object.entries(headers)) {
+    if (key2.toLowerCase() !== wanted) continue;
+    if (Array.isArray(value)) return value[0];
+    return value;
+  }
+  return void 0;
+}
+var V2_WEBHOOK_REASONS = {
+  expired_signature: WebhookVerificationReason.TIMESTAMP_OUT_OF_TOLERANCE
+};
+async function verifyWebhookFor(input2, ownKeyId, roots) {
+  const h = WEBHOOK_SIGNING_HEADER_NAMES;
+  const signature = headerOf(input2.headers, h.signature);
+  const certificate = headerOf(input2.headers, h.certificate);
+  const id = headerOf(input2.headers, h.webhookId);
+  const timestampRaw = headerOf(input2.headers, h.timestamp);
+  const keyIdsRaw = headerOf(input2.headers, h.keyIds);
+  if (!signature || !certificate || !id || !timestampRaw || !keyIdsRaw) {
+    return refusal(
+      WebhookVerificationReason.MISSING_HEADERS,
+      WebhookVerificationReason.MISSING_HEADERS
+    );
+  }
+  if (!/^\d{1,12}$/.test(timestampRaw)) {
+    return refusal(WebhookVerificationReason.INVALID_TIMESTAMP, "timestamp");
+  }
+  const keyIds = parseKeyIdsHeader2(keyIdsRaw);
+  if (!keyIds) {
+    return refusal(WebhookVerificationReason.MISSING_HEADERS, "key_ids");
+  }
+  const claims = envelopeClaims(input2.body);
+  if (!claims) {
+    return refusal(
+      WebhookVerificationReason.NO_MATCHING_SIGNATURE,
+      "malformed_body"
+    );
+  }
+  let bytes = input2.body;
+  if (typeof bytes === "string") bytes = new TextEncoder().encode(bytes);
+  const bodyHash = await hashBody2(bytes);
+  const timestamp2 = Number(timestampRaw);
+  const result = await checkWebhookV2({
+    signed: {
+      webhookId: id,
+      timestamp: timestamp2,
+      businessId: claims.businessId,
+      environmentId: claims.environmentId ?? "",
+      eventType: claims.type,
+      bodyHash,
+      keyIds,
+      certificateKid: certificateKidOf(certificate)
+    },
+    signature,
+    certificate,
+    recomputedBodyHash: bodyHash,
+    ownKeyId,
+    roots,
+    now: Math.floor((input2.now ?? Date.now)() / 1e3)
+  });
+  if (!result.ok) {
+    return refusal(
+      V2_WEBHOOK_REASONS[result.code] ?? WebhookVerificationReason.NO_MATCHING_SIGNATURE,
+      result.code
+    );
+  }
+  return { ok: true, id, timestamp: timestamp2, ...claims };
+}
+function envelopeClaims(body) {
+  let parsed;
+  try {
+    parsed = JSON.parse(bodyText(body));
+  } catch {
+    return null;
+  }
+  if (parsed === null || typeof parsed !== "object") return null;
+  const event = parsed;
+  const environmentId = event.environmentId ?? null;
+  if (typeof event.businessId !== "string" || typeof event.type !== "string" || environmentId !== null && typeof environmentId !== "string") {
+    return null;
+  }
+  return { businessId: event.businessId, environmentId, type: event.type };
+}
+function certificateKidOf(certificate) {
+  try {
+    const text = Buffer.from(
+      certificate.split(".")[0] ?? "",
+      "base64url"
+    ).toString("utf8");
+    return /^kid:(.*)$/m.exec(text)?.[1] ?? "";
+  } catch {
+    return "";
+  }
 }
 var EVENT_TYPES = new Set(
   Object.values(WebhookEventType)
@@ -37057,23 +37555,16 @@ function readRawBody(req) {
   return null;
 }
 function createWebhookHandler(options) {
-  const secrets = [];
-  if (options.secret) secrets.push(options.secret);
-  secrets.push(...options.secrets ?? []);
-  if (secrets.length === 0) {
+  const secretKey = options.secretKey;
+  if (typeof secretKey !== "string" || !Object.values(SECRET_KEY_PREFIXES).some(
+    (prefix) => secretKey.startsWith(prefix) && secretKey.length > prefix.length
+  )) {
     throw invalidConfiguration(
-      "createWebhookHandler: pass `secret` (or `secrets`) \u2014 the endpoint's fswh_ signing secret"
+      "createWebhookHandler: pass `secretKey`, this backend's FS_SECRET_KEY"
     );
   }
-  for (const secret of secrets) {
-    try {
-      webhookSecretKeyBytes(secret);
-    } catch {
-      throw invalidConfiguration(
-        "createWebhookHandler: a configured signing secret is empty or malformed \u2014 expected a non-empty fswh_ secret"
-      );
-    }
-  }
+  const keyId = secretKeyId2(secretKey);
+  const roots = options.roots ?? PINNED_PLATFORM_ROOTS;
   const now = options.now ?? (() => Date.now());
   const store = options.nonceStore;
   const maxBodyBytes = options.maxBodyBytes ?? WEBHOOK_MAX_BODY_BYTES;
@@ -37098,14 +37589,14 @@ function createWebhookHandler(options) {
       notifyRejected(rejection);
       return { status: 413, kind: WEBHOOK_REJECTED, rejection };
     }
-    const verified = verifyWebhook({
-      body: input2.body,
-      headers: input2.headers,
-      secrets,
-      now
-    });
+    const verified = await verifyWebhookFor(
+      { body: input2.body, headers: input2.headers, now },
+      await keyId,
+      roots
+    );
     if (!verified.ok) {
       const rejection = { reason: verified.reason };
+      if (verified.detail) rejection.detail = verified.detail;
       notifyRejected(rejection);
       let status = 401;
       if (verified.reason === WebhookVerificationReason.MISSING_HEADERS) {
@@ -37908,7 +38399,12 @@ async function settleStreamMeter(ctx) {
 // src/core/environment-selectors.ts
 var PRODUCTION = 1;
 var PREVIEW = 2;
-var ALL_PREVIEWS = 3;
+var FORBIDDEN_WILDCARDS = /* @__PURE__ */ new Set([
+  "*",
+  "all",
+  "all-previews",
+  "non-production"
+]);
 var REGISTRY = /* @__PURE__ */ Symbol.for("@farthershore/backend.environmentSelectors");
 var registry2 = globalThis[REGISTRY] ??= /* @__PURE__ */ new WeakMap();
 var EnvironmentSelector = class _EnvironmentSelector {
@@ -37917,21 +38413,29 @@ var EnvironmentSelector = class _EnvironmentSelector {
   }
   /** @internal */
   static create(kind, name = "") {
-    const selector = new _EnvironmentSelector();
-    registry2.set(selector, { kind, name });
-    return selector;
+    const selector2 = new _EnvironmentSelector();
+    registry2.set(selector2, { kind, name });
+    return selector2;
   }
   /** @internal Whether a value is a selector made by this package. */
   static is(value) {
     return typeof value === "object" && value !== null && registry2.has(value);
   }
-  /** @internal Whether this selector covers the environment. */
+  /** @internal Whether this selector names the given environment. */
   selects(label) {
     const entry = registry2.get(this);
     if (entry === void 0) return false;
     if (entry.kind === PRODUCTION) return label.id === null;
     if (label.id === null) return false;
-    return entry.kind === ALL_PREVIEWS || label.id === entry.name || label.slug === entry.name;
+    return label.id === entry.name || label.slug === entry.name;
+  }
+  /** @internal Wire target string sent to Core bootstrap. */
+  toTargetString() {
+    const entry = registry2.get(this);
+    if (entry === void 0 || entry.kind === PRODUCTION) {
+      return EnvironmentKind.PRODUCTION;
+    }
+    return entry.name;
   }
 };
 var environment = Object.freeze({
@@ -37941,39 +38445,44 @@ var environment = Object.freeze({
   },
   /**
    * One preview environment, by its slug or its id. It never selects
-   * production, whatever name is given.
+   * production or a wildcard, whatever name is given.
    */
   preview(name) {
-    if (typeof name !== "string" || name === "") {
+    if (typeof name !== "string") {
       throw invalidConfiguration(
         "environment.preview() needs the environment's slug or id"
       );
     }
-    return EnvironmentSelector.create(PREVIEW, name);
-  },
-  /** Every environment other than production. */
-  allPreviews() {
-    return EnvironmentSelector.create(ALL_PREVIEWS);
-  }
-});
-function environmentSelectorsFrom(value) {
-  if (value === void 0) return void 0;
-  if (!Array.isArray(value) || value.length === 0) {
-    throw invalidConfiguration(
-      "`environments` needs at least one of environment.production(), environment.preview(name) or environment.allPreviews()"
-    );
-  }
-  for (const entry of value) {
-    if (!EnvironmentSelector.is(entry)) {
+    const trimmed = name.trim();
+    if (trimmed.length === 0 || trimmed !== name || FORBIDDEN_WILDCARDS.has(trimmed.toLowerCase()) || trimmed.toLowerCase() === EnvironmentKind.PRODUCTION || trimmed.toLowerCase() === "prod") {
       throw invalidConfiguration(
-        "`environments` takes selectors made with environment.production(), environment.preview(name) or environment.allPreviews(), not plain values"
+        "environment.preview() needs one concrete preview environment slug or id (wildcards and production are not allowed)"
       );
     }
+    return EnvironmentSelector.create(PREVIEW, name);
   }
-  return Object.freeze([...value]);
+});
+function environmentSelectorFrom(value) {
+  if (value === void 0) return void 0;
+  if (EnvironmentSelector.is(value)) return value;
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (trimmed.length === 0 || trimmed !== value || FORBIDDEN_WILDCARDS.has(trimmed.toLowerCase())) {
+      throw invalidConfiguration(
+        '`environment` must name one concrete environment (e.g. "production" or "pr-42"), not a wildcard or empty value'
+      );
+    }
+    if (trimmed === EnvironmentKind.PRODUCTION || trimmed === "prod") {
+      return environment.production();
+    }
+    return environment.preview(trimmed);
+  }
+  throw invalidConfiguration(
+    '`environment` takes one environment name (e.g. "production" or "pr-42") or a selector from environment.production() / environment.preview(name)'
+  );
 }
-function servesEnvironment(selectors, label) {
-  return selectors === void 0 || selectors.some((selector) => selector.selects(label));
+function servesEnvironment(selector2, label) {
+  return selector2 === void 0 || selector2.selects(label);
 }
 
 // src/core/verifyContext.ts
@@ -37995,14 +38504,18 @@ function contextRequiredError(reason) {
 // src/core/verifyRequest.ts
 async function verifyRequest(input2, deps) {
   const h = headerGetter(input2.headers);
-  const signature = h(RUNTIME_HEADER_NAMES.signature);
+  const v2 = REQUEST_SIGNING_HEADER_NAMES;
+  const signature = h(v2.signature);
   if (!signature) {
     throw new FartherShoreError(
       ErrorCode.MISSING_SIGNATURE,
-      "request is missing the x-fs-signature header"
+      `request is missing the ${v2.signature} header`
     );
   }
-  const kid = h(RUNTIME_HEADER_NAMES.keyId);
+  const certificate = h(v2.certificate);
+  const keyIdsHeader = h(v2.keyIds);
+  const epochRaw = h(v2.environmentEpoch);
+  const reportUrl = h(v2.reportUrl);
   const requestId = h(RUNTIME_HEADER_NAMES.requestId);
   const timestampRaw = h(RUNTIME_HEADER_NAMES.timestamp);
   const signedBusinessId = h(RUNTIME_HEADER_NAMES.businessId);
@@ -38011,68 +38524,52 @@ async function verifyRequest(input2, deps) {
   const signedRouteId = h(RUNTIME_HEADER_NAMES.routeId) ?? "";
   const policyVersion = h(RUNTIME_HEADER_NAMES.policyVersion);
   const signedBodyHash = h(RUNTIME_HEADER_NAMES.bodyHash);
-  if (!kid || !requestId || !timestampRaw || !signedBusinessId || !signedBackendId || signedEnvironment === void 0 || policyVersion === void 0 || !signedBodyHash) {
+  if (!certificate || !keyIdsHeader || !epochRaw || !reportUrl || !requestId || !timestampRaw || !signedBusinessId || !signedBackendId || signedEnvironment === void 0 || policyVersion === void 0 || !signedBodyHash) {
     throw new FartherShoreError(
       ErrorCode.MALFORMED_SIGNATURE,
       "request is missing one or more required x-fs-* headers"
     );
   }
   const timestamp2 = Number(timestampRaw);
-  if (!Number.isInteger(timestamp2)) {
+  const environmentEpoch = Number(epochRaw);
+  const keyIds = parseKeyIdsHeader2(keyIdsHeader);
+  if (!Number.isSafeInteger(timestamp2) || !Number.isSafeInteger(environmentEpoch) || keyIds === null) {
     throw new FartherShoreError(
       ErrorCode.MALFORMED_SIGNATURE,
-      "x-fs-timestamp is not an integer"
+      "x-fs-timestamp, x-fs-environment-epoch or x-fs-key-ids is malformed"
     );
   }
-  assertTimestampWithinWindow(timestamp2, deps);
   const computedBodyHash = await computeBodyHash(input2);
-  if (signedBodyHash !== computedBodyHash) {
-    throw new FartherShoreError(
-      ErrorCode.BODY_HASH_MISMATCH,
-      "recomputed body hash does not match the signed x-fs-body-hash"
-    );
-  }
   assertBusinessBinding(deps, signedBusinessId);
   const contextToken = h(CONTEXT_HEADER) ?? null;
-  const canonicalInput = {
+  const signed = {
     method: input2.method,
     path: input2.path,
     query: input2.query ?? "",
-    bodyHash: computedBodyHash,
+    bodyHash: signedBodyHash,
     requestId,
     timestamp: timestamp2,
     businessId: signedBusinessId,
     backendId: signedBackendId,
     environmentId: signedEnvironment,
+    environmentEpoch,
     routeId: signedRouteId,
     policyVersion,
-    // Consumer-principal wave (D3): bind the presented X-Fs-Context hash into
-    // the canonical string in exact lockstep with the gateway signer. A missing
-    // context hashes the empty string, so an identity-less request still
-    // verifies (and carries no principal).
-    contextHash: await hashContextToken2(contextToken)
+    contextHash: await hashContextToken2(contextToken),
+    keyIds,
+    reportUrl,
+    certificateKid: certificateKidOf2(certificate)
   };
-  const canonical = buildCanonicalSigningString2(canonicalInput);
-  const publicJwk = await deps.jwks.getKey(kid);
-  let ok = false;
-  try {
-    ok = await verifyCanonicalSignature2(canonical, signature, publicJwk);
-  } catch {
-    throw new FartherShoreError(
-      ErrorCode.MALFORMED_SIGNATURE,
-      "x-fs-signature could not be decoded or verified"
-    );
-  }
-  if (!ok) {
-    let queryHint = "";
-    if (canonicalInput.query.startsWith("?")) {
-      queryHint = " (a leading '?' may be literal query data; preserve it. Only if you passed url.search including its URL delimiter, pass url.search.slice(1) instead)";
-    }
-    throw new FartherShoreError(
-      ErrorCode.BAD_SIGNATURE,
-      `Ed25519 signature verification failed${queryHint}`
-    );
-  }
+  const check2 = await checkRequestV2({
+    signed,
+    signature,
+    certificate,
+    recomputedBodyHash: computedBodyHash,
+    ownKeyId: deps.keyId,
+    roots: deps.roots ?? PINNED_PLATFORM_ROOTS,
+    now: (deps.nowSeconds ?? (() => Math.floor(Date.now() / 1e3)))()
+  });
+  if (!check2.ok) throw signatureRefusal(check2.code, signed.query);
   let environmentId = signedEnvironment;
   if (signedEnvironment === "") environmentId = null;
   const signedContext = resolveSignedContext(contextToken, signedBusinessId);
@@ -38082,6 +38579,8 @@ async function verifyRequest(input2, deps) {
       "the signed context disagrees with the signed environment header"
     );
   }
+  assertBackendServed(deps, signedBackendId);
+  assertExactEnvironmentBinding(deps, environmentId, environmentEpoch);
   assertEnvironmentAccepted(deps.environmentAccepts, { environmentId });
   let refresh;
   const limiter = deps.routeRefreshLimiter;
@@ -38095,9 +38594,8 @@ async function verifyRequest(input2, deps) {
       }
     };
   }
-  await assertBackendServed(requestDeps, signedBackendId);
   const environment2 = await resolveEnvironment(requestDeps, environmentId);
-  if (!servesEnvironment(deps.environmentSelectors, environment2)) {
+  if (!servesEnvironment(deps.environmentSelector, environment2)) {
     throw new FartherShoreError(
       ErrorCode.ENVIRONMENT_MISMATCH,
       "the request is for an environment this runtime is not set up to serve"
@@ -38133,6 +38631,8 @@ async function verifyRequest(input2, deps) {
     policyVersion,
     timestamp: timestamp2,
     bodyHash: computedBodyHash,
+    environmentEpoch,
+    reportUrl,
     report,
     meterStream: createMeterStream(report)
   };
@@ -38147,7 +38647,7 @@ async function verifyRequest(input2, deps) {
 }
 async function resolveEnvironment(deps, id) {
   let label = deps.environments.find((candidate) => candidate.id === id);
-  if (!label && deps.refreshRouteSet && (!deps.routeRefreshLimiter || deps.routeRefreshLimiter.tryAcquire(
+  if (!label && deps.expectedEnvironmentId === void 0 && deps.refreshRouteSet && (!deps.routeRefreshLimiter || deps.routeRefreshLimiter.tryAcquire(
     `environment:${id ?? EnvironmentKind.PRODUCTION}`
   ))) {
     try {
@@ -38164,22 +38664,60 @@ async function resolveEnvironment(deps, id) {
   }
   return { ...label, isProduction: id === null };
 }
-function assertTimestampWithinWindow(timestamp2, deps) {
-  const skew = deps.clockSkewSeconds ?? RUNTIME_CLOCK_SKEW_SECONDS;
-  const window = deps.replayWindowSeconds ?? RUNTIME_REPLAY_WINDOW_SECONDS;
-  const now = (deps.nowSeconds ?? (() => Math.floor(Date.now() / 1e3)))();
-  const delta = now - timestamp2;
-  if (Math.abs(delta) > window) {
-    if (Math.abs(delta) <= window + skew) {
-      throw new FartherShoreError(
-        ErrorCode.CLOCK_SKEW,
-        "x-fs-timestamp is outside the replay window but within clock-skew tolerance"
-      );
-    }
-    throw new FartherShoreError(
-      ErrorCode.EXPIRED_SIGNATURE,
-      "x-fs-timestamp is outside the replay window"
-    );
+var V2_REFUSALS = {
+  certificate_invalid: [
+    ErrorCode.BAD_SIGNATURE,
+    "x-fs-certificate is missing, malformed or not signed by a pinned platform root"
+  ],
+  unknown_platform_root: [
+    ErrorCode.BAD_SIGNATURE,
+    "x-fs-certificate names a platform root this SDK release does not pin; upgrade @farthershore/backend"
+  ],
+  certificate_expired: [
+    ErrorCode.EXPIRED_SIGNATURE,
+    "x-fs-certificate is outside its validity window"
+  ],
+  bad_signature: [
+    ErrorCode.BAD_SIGNATURE,
+    "Ed25519 signature verification failed"
+  ],
+  expired_signature: [
+    ErrorCode.EXPIRED_SIGNATURE,
+    "x-fs-timestamp is outside the 60-second signature window"
+  ],
+  body_hash_mismatch: [
+    ErrorCode.BODY_HASH_MISMATCH,
+    "recomputed body hash does not match the signed x-fs-body-hash"
+  ],
+  key_not_authorized: [
+    ErrorCode.UNKNOWN_KEY_ID,
+    "this backend's secret key is not among the request's signed key ids (is FS_SECRET_KEY current?)"
+  ]
+};
+function signatureRefusal(code, query) {
+  const [errorCode, message] = V2_REFUSALS[code] ?? [
+    ErrorCode.BAD_SIGNATURE,
+    "request signature verification failed"
+  ];
+  let hint = "";
+  if (code === ErrorCode.BAD_SIGNATURE && query.startsWith("?")) {
+    hint = " (a leading '?' may be literal query data; preserve it. Only if you passed url.search including its URL delimiter, pass url.search.slice(1) instead)";
+  }
+  if (code === errorCode)
+    return new FartherShoreError(errorCode, `${message}${hint}`);
+  return new FartherShoreError(errorCode, `${message}${hint}`, {
+    details: { reason: code }
+  });
+}
+function certificateKidOf2(certificate) {
+  try {
+    const text = Buffer.from(
+      certificate.split(".")[0] ?? "",
+      "base64url"
+    ).toString("utf8");
+    return /^kid:(.*)$/m.exec(text)?.[1] ?? "";
+  } catch {
+    return "";
   }
 }
 function assertEnvironmentAccepted(accepts, signedContext) {
@@ -38217,29 +38755,27 @@ function assertBusinessBinding(deps, signedBusinessId) {
     );
   }
 }
-async function assertBackendServed(deps, signedBackendId) {
-  const multi = deps.backendIds !== void 0 && deps.backendIds.size > 0;
-  if (multi) {
-    if (deps.backendIds.has(signedBackendId)) return;
-  } else if (deps.backendId === void 0 || signedBackendId === deps.backendId) {
-    return;
+function assertBackendServed(deps, signedBackendId) {
+  if (deps.backendId !== void 0 && signedBackendId !== deps.backendId) {
+    throw new FartherShoreError(
+      ErrorCode.ROUTE_MISMATCH,
+      "signed backend-id does not match this backend"
+    );
   }
-  if (deps.refreshRouteSet && (deps.routeRefreshLimiter?.tryAcquire(`backend:${signedBackendId}`) ?? true)) {
-    try {
-      const refreshed = await deps.refreshRouteSet();
-      if (refreshed?.backendIds?.has(signedBackendId)) return;
-    } catch (cause) {
-      let reason = String(cause);
-      if (cause instanceof Error) reason = cause.message;
-      warn(
-        deps,
-        `bootstrap refresh failed while resolving backend "${signedBackendId}": ${reason}`
-      );
-    }
+}
+function assertExactEnvironmentBinding(deps, environmentId, environmentEpoch) {
+  if (deps.expectedEnvironmentId !== void 0 && environmentId !== deps.expectedEnvironmentId) {
+    throw new FartherShoreError(
+      ErrorCode.ENVIRONMENT_MISMATCH,
+      "signed environment-id does not match this runtime's pinned environment"
+    );
   }
-  let message = "signed backend-id does not match this backend";
-  if (multi) message = "signed backend-id is not one this deployment serves";
-  throw new FartherShoreError(ErrorCode.ROUTE_MISMATCH, message);
+  if (deps.expectedEnvironmentEpoch !== void 0 && environmentEpoch !== deps.expectedEnvironmentEpoch) {
+    throw new FartherShoreError(
+      ErrorCode.ENVIRONMENT_MISMATCH,
+      "signed environment-epoch does not match this runtime's pinned environment version"
+    );
+  }
 }
 async function assertRouteServed(deps, signedRouteId, policyVersion) {
   if (deps.knownRouteIds === void 0 || signedRouteId === "") return;
@@ -38341,31 +38877,26 @@ function headerGetter(headers) {
 var SCOPE_ALL = "all";
 var SCOPE_NON_PRODUCTION = "non-production";
 var SCOPE_KIND_PREFIX = "kind:";
-var SECRET_SCOPE_RE = new RegExp(
-  `^(${SCOPE_ALL}|${EnvironmentKind.PRODUCTION}|${SCOPE_NON_PRODUCTION}|${SCOPE_KIND_PREFIX}[^:]+|env:.+)$`
-);
 function refuse(code, extra = {}) {
   return Response.json(
     { error: code, ...extra },
     { status: statusForCode(code) }
   );
 }
-var WEBHOOK_SECRETS_MAX_CACHE_MS = 3e5;
-var WEBHOOK_SECRETS_FORCED_REFRESH_MS = 1e4;
 var RuntimeWebhookReceiver = class {
   constructor(options, deps) {
     this.options = options;
     this.deps = deps;
-    if (options.secret !== void 0 || options.secrets !== void 0) {
-      createWebhookHandler({ ...options, on: options.on ?? {} });
-    }
+    this.receiver = createWebhookHandler({
+      ...options,
+      secretKey: deps.secretKey,
+      on: options.on ?? {}
+    });
   }
   options;
   deps;
   path = WEBHOOK_PATH;
-  cached = null;
-  inflight = null;
-  lastForcedAt = Number.NEGATIVE_INFINITY;
+  receiver;
   get maxBodyBytes() {
     return this.options.maxBodyBytes ?? WEBHOOK_MAX_BODY_BYTES;
   }
@@ -38396,78 +38927,29 @@ var RuntimeWebhookReceiver = class {
       if (bodySize2(input2.body) > max) {
         return refuse(ErrorCode.PAYLOAD_TOO_LARGE);
       }
-      const explicit = this.options.secret !== void 0 || this.options.secrets !== void 0;
-      let scopedSecrets;
-      if (explicit) {
-        scopedSecrets = this.explicitSecrets();
-      } else {
-        scopedSecrets = await this.secretsFor(false);
-      }
-      let secrets = scopedSecrets.map((entry) => entry.secret);
-      let verified = verifyWebhook2({
+      const verified = await verifyWebhook({
         ...input2,
-        secrets,
-        now: this.options.now
+        secretKey: this.deps.secretKey,
+        now: this.options.now,
+        roots: this.options.roots
       });
-      if (!explicit && !verified.ok && verified.reason === WebhookVerificationReason.NO_MATCHING_SIGNATURE) {
-        scopedSecrets = await this.secretsFor(true);
-        secrets = scopedSecrets.map((entry) => entry.secret);
-        verified = verifyWebhook2({ ...input2, secrets, now: this.options.now });
-      }
       if (verified.ok) {
-        const matchingOf = (entries) => {
-          if (explicit) return void 0;
-          return entries.filter(
-            (entry) => verifyWebhook2({
-              ...input2,
-              secrets: [entry.secret],
-              now: this.options.now
-            }).ok
-          );
-        };
-        let rejected = await this.validateEnvelope(
-          input2,
-          matchingOf(scopedSecrets)
-        );
-        if (rejected?.status === 401 && !explicit) {
-          scopedSecrets = await this.secretsFor(true);
-          secrets = scopedSecrets.map((entry) => entry.secret);
-          rejected = await this.validateEnvelope(
-            input2,
-            matchingOf(scopedSecrets)
-          );
-        }
+        const rejected = await this.validateEnvelope(input2);
         if (rejected) return rejected;
       }
-      const receiver = createWebhookHandler({
-        ...this.options,
-        secret: void 0,
-        secrets,
-        on: this.options.on ?? {}
-      });
+      const receiver = this.receiver;
       const outcome = await receiver.handle(input2);
       return Response.json(webhookAnswerBody(outcome), {
         status: outcome.status
       });
     } catch (error62) {
       if (error62 instanceof FartherShoreError && error62.status !== null) {
-        const body = { error: error62.code };
-        if (error62.code === ErrorCode.WEBHOOK_SECRET_MISSING) {
-          body.message = error62.message;
-        }
-        return Response.json(body, { status: error62.status });
+        return Response.json({ error: error62.code }, { status: error62.status });
       }
-      return refuse(ErrorCode.WEBHOOK_SECRETS_UNAVAILABLE);
+      return refuse(ErrorCode.INTERNAL_ERROR);
     }
   }
-  /** The secrets passed in code, which carry no endpoint scope. */
-  explicitSecrets() {
-    const values = [];
-    if (this.options.secret) values.push(this.options.secret);
-    values.push(...this.options.secrets ?? []);
-    return values.map((secret) => ({ secret, scope: "", environmentIds: [] }));
-  }
-  async validateEnvelope(input2, matching) {
+  async validateEnvelope(input2) {
     let envelope;
     try {
       envelope = JSON.parse(bodyText2(input2.body));
@@ -38495,11 +38977,6 @@ var RuntimeWebhookReceiver = class {
       (entry) => entry.id === event.environmentId
     );
     const coversKind = (scope) => scope === SCOPE_ALL || scope === `${SCOPE_KIND_PREFIX}${label.kind}` || scope === SCOPE_NON_PRODUCTION && label.kind !== EnvironmentKind.PRODUCTION;
-    if (matching && !matching.some(
-      (entry) => entry.environmentIds.includes(event.environmentId) || historical && coversKind(entry.scope)
-    )) {
-      return refuse(ErrorCode.ENVIRONMENT_MISMATCH);
-    }
     if (!(historical && coversKind(authorization.scope))) {
       assertEnvironmentAccepted(authorization.accepts, {
         environmentId: event.environmentId
@@ -38510,87 +38987,6 @@ var RuntimeWebhookReceiver = class {
     }
     if (event.businessId === authorization.businessId) return null;
     return refuse(ErrorCode.BUSINESS_MISMATCH);
-  }
-  /** Cached signing secrets; `force` refetches once per forced window. */
-  async secretsFor(force) {
-    const clock = this.options.now ?? Date.now;
-    const now = clock();
-    const fresh = this.cached !== null && now < this.cached.expiresAt;
-    const forcedRecently = now - this.lastForcedAt < WEBHOOK_SECRETS_FORCED_REFRESH_MS;
-    let reusable = fresh;
-    if (force) reusable = forcedRecently;
-    if (this.cached && reusable) {
-      return this.flattenSecrets(this.cached.body, now);
-    }
-    if (force) this.lastForcedAt = now;
-    this.inflight ??= this.fetchSecretsBody().finally(() => {
-      this.inflight = null;
-    });
-    const body = await this.inflight;
-    const fetchedAt = clock();
-    this.cached = {
-      body,
-      expiresAt: fetchedAt + Math.min(
-        Math.max(0, body.refreshAfterSeconds ?? 0) * 1e3,
-        WEBHOOK_SECRETS_MAX_CACHE_MS
-      )
-    };
-    return this.flattenSecrets(body, fetchedAt);
-  }
-  async fetchSecretsBody() {
-    const response = await fetchWithDeadline(
-      this.deps.fetchImpl,
-      `${trimTrailingSlashes(this.deps.apiUrl)}${RUNTIME_PATHS.webhookSecrets}`,
-      {
-        method: "GET",
-        headers: {
-          [HTTP_HEADER_NAMES.authorization]: `${BEARER_PREFIX}${this.deps.secretKey}`,
-          [HTTP_HEADER_NAMES.accept]: JSON_CONTENT_TYPE
-        }
-      },
-      "webhookSecrets"
-    );
-    if (!response.ok) {
-      throw new FartherShoreError(
-        ErrorCode.WEBHOOK_SECRETS_UNAVAILABLE,
-        `Webhook signing secrets could not be read (HTTP ${response.status}); check the secret key's webhook_secrets permission.`
-      );
-    }
-    return readBoundedJson(response);
-  }
-  flattenSecrets(body, now) {
-    const secrets = body.secrets.flatMap((entry) => {
-      if (typeof entry.scope !== "string" || !SECRET_SCOPE_RE.test(entry.scope) || !Array.isArray(entry.environmentIds) || !entry.environmentIds.every(
-        (id) => id === null || typeof id === "string" && id.length > 0
-      )) {
-        throw new FartherShoreError(
-          ErrorCode.WEBHOOK_SECRETS_UNAVAILABLE,
-          "Webhook signing secret authorization is missing or invalid."
-        );
-      }
-      const flattened = [
-        {
-          secret: entry.secret,
-          scope: entry.scope,
-          environmentIds: entry.environmentIds
-        }
-      ];
-      if (entry.previousSecret && entry.previousSecretExpiresAt && Date.parse(entry.previousSecretExpiresAt) > now) {
-        flattened.push({
-          secret: entry.previousSecret,
-          scope: entry.scope,
-          environmentIds: entry.environmentIds
-        });
-      }
-      return flattened;
-    });
-    if (secrets.length === 0) {
-      throw new FartherShoreError(
-        ErrorCode.WEBHOOK_SECRET_MISSING,
-        "No webhook signing secret is available for this key. Bind a backend URL or create a webhook endpoint within the key's scope."
-      );
-    }
-    return secrets;
   }
 };
 function bodySize2(body) {
@@ -38774,7 +39170,7 @@ var PostStreamUsageClient = class {
         try {
           response = await fetchWithDeadline(
             this.fetchImpl,
-            this.endpoint,
+            input2.reportUrl || this.endpoint,
             {
               method: "POST",
               headers: {
@@ -38924,7 +39320,7 @@ function compareKeys2(a, b) {
 
 // src/core/nonceCache.ts
 var DEFAULT_MAX_ENTRIES = 25e4;
-var DEFAULT_TTL_MS = (RUNTIME_REPLAY_WINDOW_SECONDS + RUNTIME_CLOCK_SKEW_SECONDS) * 1e3;
+var DEFAULT_TTL_MS = (SIGNATURE_WINDOW_SECONDS + 2 * SIGNATURE_CLOCK_SKEW_SECONDS) * 1e3;
 var NonceCache = class {
   maxEntries;
   ttlMs;
@@ -39022,42 +39418,381 @@ var ShutdownManager = class {
   }
 };
 
-// src/core/tunnel.ts
-import { spawn as nodeChildSpawn } from "node:child_process";
+// ../tunnel-connector/dist/log-redactor.js
+var REDACTED_SECRET = "***REDACTED***";
+var OVERLONG_LINE_DROPPED_NOTICE = "[redacted: overlong log line dropped]";
+var DEFAULT_MAX_LOG_LINE_BYTES = 64 * 1024;
+function redactSecrets(text, secrets, replacement = REDACTED_SECRET) {
+  if (text.length === 0 || secrets.length === 0)
+    return text;
+  let out = text;
+  for (const secret of secrets) {
+    if (secret.length === 0)
+      continue;
+    if (out.includes(secret)) {
+      out = out.split(secret).join(replacement);
+    }
+  }
+  return out;
+}
+function normalizeSecretSet(rawSecrets) {
+  const expanded = /* @__PURE__ */ new Set();
+  for (const raw of rawSecrets) {
+    if (!raw)
+      continue;
+    expanded.add(raw);
+    try {
+      const encoded = encodeURIComponent(raw);
+      if (encoded !== raw)
+        expanded.add(encoded);
+    } catch {
+    }
+  }
+  return [...expanded].sort((a, b) => b.length - a.length);
+}
+var BoundedLogRedactor = class {
+  secrets;
+  onLine;
+  maxLineBytes;
+  replacement;
+  decoder = new TextDecoder("utf-8", { fatal: false });
+  buffer = "";
+  bufferBytes = 0;
+  droppingOverlong = false;
+  constructor(options) {
+    this.secrets = normalizeSecretSet(options.secrets);
+    this.onLine = options.onLine;
+    this.maxLineBytes = Math.max(256, options.maxLineBytes ?? DEFAULT_MAX_LOG_LINE_BYTES);
+    this.replacement = options.replacement ?? REDACTED_SECRET;
+  }
+  push(chunk) {
+    const text = this.decodeChunk(chunk, true);
+    if (text.length === 0)
+      return;
+    this.consumeText(text);
+  }
+  flush() {
+    const tail = this.decoder.decode(new Uint8Array(0), { stream: false });
+    if (tail.length > 0) {
+      this.consumeText(tail);
+    }
+    if (!this.droppingOverlong && this.buffer.length > 0) {
+      this.emit(this.buffer.replace(/\r$/, ""));
+    }
+    this.buffer = "";
+    this.bufferBytes = 0;
+    this.droppingOverlong = false;
+  }
+  decodeChunk(chunk, stream) {
+    if (typeof chunk === "string")
+      return chunk;
+    if (chunk instanceof Uint8Array) {
+      return this.decoder.decode(chunk, { stream });
+    }
+    return "";
+  }
+  consumeText(text) {
+    let cursor = 0;
+    while (cursor < text.length) {
+      const nl = text.indexOf("\n", cursor);
+      if (this.droppingOverlong) {
+        if (nl === -1) {
+          return;
+        }
+        this.droppingOverlong = false;
+        cursor = nl + 1;
+        continue;
+      }
+      if (nl !== -1) {
+        const segment = text.slice(cursor, nl);
+        const segBytes = Buffer.byteLength(segment, "utf8");
+        if (this.bufferBytes + segBytes > this.maxLineBytes) {
+          this.buffer = "";
+          this.bufferBytes = 0;
+          this.onLine(OVERLONG_LINE_DROPPED_NOTICE);
+        } else {
+          const full = (this.buffer + segment).replace(/\r$/, "");
+          this.buffer = "";
+          this.bufferBytes = 0;
+          this.emit(full);
+        }
+        cursor = nl + 1;
+        continue;
+      }
+      const remainder = text.slice(cursor);
+      const remBytes = Buffer.byteLength(remainder, "utf8");
+      if (this.bufferBytes + remBytes > this.maxLineBytes) {
+        this.buffer = "";
+        this.bufferBytes = 0;
+        this.droppingOverlong = true;
+        this.onLine(OVERLONG_LINE_DROPPED_NOTICE);
+        return;
+      }
+      this.buffer += remainder;
+      this.bufferBytes += remBytes;
+      return;
+    }
+  }
+  emit(line) {
+    if (line.length === 0)
+      return;
+    this.onLine(redactSecrets(line, this.secrets, this.replacement));
+  }
+};
+
+// ../tunnel-connector/dist/credentials.js
+import { randomBytes as randomBytes2 } from "node:crypto";
+import { chmodSync, closeSync, constants as fsConstants, fstatSync, lstatSync, mkdtempSync, openSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+var ALLOWED_CHILD_ENV_KEYS = /* @__PURE__ */ new Set([
+  "PATH",
+  "HOME",
+  "USER",
+  "LOGNAME",
+  "TMPDIR",
+  "TEMP",
+  "TMP",
+  "LANG",
+  "LC_ALL",
+  "LC_CTYPE",
+  "TZ",
+  "SSL_CERT_FILE",
+  "SSL_CERT_DIR",
+  "NODE_EXTRA_CA_CERTS",
+  "HTTP_PROXY",
+  "HTTPS_PROXY",
+  "NO_PROXY",
+  "http_proxy",
+  "https_proxy",
+  "no_proxy",
+  "SYSTEMROOT",
+  "WINDIR"
+]);
+function createPrivateCredentialFile(secret, options = {}) {
+  if (typeof secret !== "string" || secret.length === 0) {
+    throw new Error("Connector credential must be a non-empty string");
+  }
+  const baseDir = options.baseDir ?? tmpdir();
+  const dirPath = mkdtempSync(join(baseDir, "fs-connector-"));
+  let cleaned = false;
+  let filePath = "";
+  try {
+    chmodSync(dirPath, 448);
+    const dirStat = lstatSync(dirPath);
+    if (!dirStat.isDirectory() || dirStat.isSymbolicLink()) {
+      throw new Error("Refusing to write connector credential to non-directory");
+    }
+    const fileName = options.fileName ?? `cred-${randomBytes2(12).toString("hex")}.token`;
+    if (fileName.includes("/") || fileName.includes("\\") || fileName === "." || fileName === "..") {
+      throw new Error("Invalid credential filename");
+    }
+    filePath = join(dirPath, fileName);
+    const noFollow = fsConstants.O_NOFOLLOW ?? 0;
+    const flags = fsConstants.O_CREAT | fsConstants.O_EXCL | fsConstants.O_WRONLY | noFollow;
+    const fd = openSync(filePath, flags, 384);
+    try {
+      const stat = fstatSync(fd);
+      if (!stat.isFile()) {
+        throw new Error("Credential target is not a regular file");
+      }
+      chmodSync(filePath, 384);
+      writeFileSync(fd, secret, { encoding: "utf8" });
+    } finally {
+      closeSync(fd);
+    }
+    const postStat = lstatSync(filePath);
+    if (!postStat.isFile() || postStat.isSymbolicLink()) {
+      throw new Error("Credential file verification failed (symlink detected)");
+    }
+    if (process.platform !== "win32" && (postStat.mode & 63) !== 0) {
+      throw new Error("Credential file permissions are too permissive");
+    }
+  } catch (error62) {
+    safeRemovePath(filePath, dirPath);
+    throw error62;
+  }
+  const cleanup = () => {
+    if (cleaned)
+      return;
+    cleaned = true;
+    safeRemovePath(filePath, dirPath);
+  };
+  return { filePath, dirPath, cleanup };
+}
+function safeRemovePath(filePath, dirPath) {
+  if (filePath) {
+    try {
+      const stat = lstatSync(filePath);
+      if (stat.isFile() && !stat.isSymbolicLink()) {
+        const fd = openSync(filePath, fsConstants.O_WRONLY | (fsConstants.O_NOFOLLOW ?? 0));
+        try {
+          writeFileSync(fd, Buffer.alloc(Math.min(stat.size, 4096), 0));
+        } finally {
+          closeSync(fd);
+        }
+      }
+    } catch {
+    }
+    try {
+      rmSync(filePath, { force: true });
+    } catch {
+    }
+  }
+  if (dirPath) {
+    try {
+      rmSync(dirPath, { recursive: true, force: true });
+    } catch {
+    }
+  }
+}
+function buildNarrowChildEnv(sourceEnv = process.env, extraAllowed) {
+  const narrow = {};
+  if (sourceEnv) {
+    for (const [key2, value] of Object.entries(sourceEnv)) {
+      if (value !== void 0 && ALLOWED_CHILD_ENV_KEYS.has(key2)) {
+        narrow[key2] = value;
+      }
+    }
+  }
+  if (extraAllowed) {
+    for (const [key2, value] of Object.entries(extraAllowed)) {
+      narrow[key2] = value;
+    }
+  }
+  return narrow;
+}
+
+// ../tunnel-connector/dist/binary-integrity.js
+import { createHash as createHash3 } from "node:crypto";
+import { existsSync, lstatSync as lstatSync2, readFileSync, realpathSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
-var REDACTED_TOKEN = "***REDACTED***";
-var CLOUDFLARED_RUN_ARGS = [
-  "tunnel",
-  "--no-autoupdate",
-  "run",
-  "--token"
-];
-var CLOUDFLARED_BINARY_PACKAGES = {
+var CONNECTOR_BINARY_PACKAGES = {
   "linux-x64": "@farthershore/cloudflared-linux-x64",
   "linux-arm64": "@farthershore/cloudflared-linux-arm64",
   "darwin-arm64": "@farthershore/cloudflared-darwin-arm64",
   "darwin-x64": "@farthershore/cloudflared-darwin-x64"
 };
+var DEFAULT_CONNECTOR_BINARY = "cloudflared";
+function currentConnectorBinaryPackageName() {
+  const proc = globalThis.process;
+  if (!proc?.platform || !proc.arch)
+    return null;
+  return CONNECTOR_BINARY_PACKAGES[`${proc.platform}-${proc.arch}`] ?? null;
+}
+function locateInstalledConnectorBinary() {
+  const pkg = currentConnectorBinaryPackageName();
+  if (!pkg)
+    return null;
+  try {
+    const require2 = createRequire(import.meta.url);
+    const manifestPath = require2.resolve(`${pkg}/package.json`);
+    const resolved = resolvePackageBinary(manifestPath);
+    if (!resolved || !existsSync(resolved))
+      return null;
+    return resolved;
+  } catch {
+    return null;
+  }
+}
+function resolvePackageBinary(manifestPath) {
+  let sep = "/";
+  if (manifestPath.includes("\\"))
+    sep = "\\";
+  const root = manifestPath.slice(0, manifestPath.lastIndexOf(sep));
+  const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+  const binField = manifest.bin;
+  let relative = `bin${sep}cloudflared`;
+  if (typeof binField === "string") {
+    relative = binField;
+  } else if (binField?.cloudflared !== void 0) {
+    relative = binField.cloudflared;
+  }
+  const normalized = relative.replace(/^\.[\\/]/, "");
+  return `${root}${sep}${normalized}`;
+}
+function sha256File(filePath) {
+  const hash2 = createHash3("sha256");
+  hash2.update(readFileSync(filePath));
+  return hash2.digest("hex");
+}
+function verifyConnectorBinary(binaryPath, options = {}) {
+  if (!binaryPath || binaryPath.trim().length === 0) {
+    throw new Error("Connector binary path is empty");
+  }
+  const isPathLike = binaryPath.includes("/") || binaryPath.includes("\\") || binaryPath.startsWith(".");
+  if (!isPathLike) {
+    if (options.expectedSha256) {
+      throw new Error(`Refusing unpinned bare binary "${binaryPath}" when expectedSha256 is required`);
+    }
+    return binaryPath;
+  }
+  const lstat = lstatSync2(binaryPath);
+  if (options.strictNoSymlink && lstat.isSymbolicLink()) {
+    throw new Error(`Refusing symlinked connector binary: ${binaryPath}`);
+  }
+  const resolved = realpathSync(binaryPath);
+  const stat = statSync(resolved);
+  if (!stat.isFile()) {
+    throw new Error(`Connector binary is not a regular file: ${resolved}`);
+  }
+  if (process.platform !== "win32" && (stat.mode & 2) !== 0) {
+    throw new Error(`Refusing world-writable connector binary: ${resolved}`);
+  }
+  if (options.expectedSha256) {
+    const expected = options.expectedSha256.trim().toLowerCase();
+    const actual = sha256File(resolved);
+    if (actual !== expected) {
+      throw new Error(`Connector binary integrity mismatch (expected sha256=${expected}, got ${actual})`);
+    }
+  }
+  return resolved;
+}
+
+// ../tunnel-connector/dist/supervisor.js
+import { spawn as nodeChildSpawn } from "node:child_process";
 var DEFAULT_BASE_BACKOFF_MS = 1e3;
 var DEFAULT_MAX_BACKOFF_MS = 6e4;
-var DEFAULT_BINARY = "cloudflared";
-var MAX_LOG_LINE_BYTES = 64 * 1024;
-var CloudflaredSupervisor = class {
+var DEFAULT_SHUTDOWN_GRACE_MS = 5e3;
+var CONNECTED_LOG_PATTERN = /Registered tunnel connection/i;
+function computeBackoffDelayMs(attempt, baseMs, maxMs, jitter, random) {
+  const exponent = Math.max(0, attempt - 1);
+  const capped = Math.min(baseMs * 2 ** exponent, maxMs);
+  if (jitter === "none")
+    return capped;
+  const r = Math.min(Math.max(random(), 0), 0.999999999);
+  if (jitter === "full") {
+    return Math.floor(r * capped);
+  }
+  const half = capped / 2;
+  return Math.floor(half + r * half);
+}
+var ConnectorSupervisor = class {
   tunnelToken;
+  redactedSecrets;
   spawn;
   binaryPath;
+  expectedBinarySha256;
+  strictNoSymlink;
   locateBinary;
+  createCredentialFile;
   logger;
   onError;
+  verifyConnected;
   failClosed;
   baseBackoffMs;
   maxBackoffMs;
   backoffJitter;
   random;
+  shutdownGraceMs;
+  maxLogLineBytes;
   setTimeoutFn;
   clearTimeoutFn;
   childEnv;
   child = null;
+  activeCredential = null;
+  activeGeneration = 0;
+  settledGenerations = /* @__PURE__ */ new Set();
   state = "stopped";
   restarts = 0;
   consecutiveFailures = 0;
@@ -39065,39 +39800,52 @@ var CloudflaredSupervisor = class {
   intentionalStop = false;
   restartTimer = null;
   signalsBound = false;
+  exitWaiters = [];
   signalHandler = () => {
     void this.shutdown();
   };
+  processExitHandler = () => {
+    this.cleanupCredential();
+  };
   constructor(options) {
     if (!options.tunnelToken) {
-      throw new Error("CloudflaredSupervisor requires a tunnel token");
+      throw new Error("ConnectorSupervisor requires a tunnel credential");
     }
     this.tunnelToken = options.tunnelToken;
-    this.spawn = options.spawn;
+    this.redactedSecrets = normalizeSecretSet([
+      options.tunnelToken,
+      ...options.additionalSecrets ?? []
+    ]);
+    this.spawn = options.spawn ?? nodeConnectorSpawn();
     this.binaryPath = options.binaryPath;
-    this.locateBinary = options.locateBinary ?? (() => defaultLocateBinary());
+    this.expectedBinarySha256 = options.expectedBinarySha256;
+    this.strictNoSymlink = options.strictNoSymlink ?? false;
+    this.locateBinary = options.locateBinary ?? (() => locateInstalledConnectorBinary());
+    this.createCredentialFile = options.createCredentialFile ?? ((secret) => createPrivateCredentialFile(secret, {
+      baseDir: options.credentialBaseDir
+    }));
     this.logger = options.logger ?? ((line) => console.error(line));
     this.onError = options.onError;
+    this.verifyConnected = options.verifyConnected;
     this.failClosed = options.failClosed ?? false;
     this.baseBackoffMs = options.baseBackoffMs ?? DEFAULT_BASE_BACKOFF_MS;
     this.maxBackoffMs = options.maxBackoffMs ?? DEFAULT_MAX_BACKOFF_MS;
     this.backoffJitter = options.backoffJitter ?? "equal";
     this.random = options.random ?? Math.random;
+    this.shutdownGraceMs = options.shutdownGraceMs ?? DEFAULT_SHUTDOWN_GRACE_MS;
+    this.maxLogLineBytes = options.maxLogLineBytes;
     this.setTimeoutFn = options.setTimeoutFn ?? ((cb, ms) => setTimeout(cb, ms));
     this.clearTimeoutFn = options.clearTimeoutFn ?? ((h) => clearTimeout(h));
     this.childEnv = options.childEnv;
   }
   /**
-   * Resolve the binary, spawn the child, wire log piping + exit handling, and
-   * bind SIGTERM/SIGINT. Fail-open by default (resolves; error in `status()`);
-   * fail-closed when configured (rejects).
-   *
-   * Async by contract: the public lifecycle API (and a future binary
-   * download/health-probe step) is Promise-returning even when today's body is
-   * synchronous, so callers can always `await fs.start()`.
+   * Resolve and verify the connector binary, write its private credential file,
+   * spawn the child, wire redacted log piping + async error/exit handlers, and
+   * bind shutdown signals.
    */
-  // eslint-disable-next-line @typescript-eslint/require-await
   async start() {
+    if (this.child !== null)
+      return;
     this.intentionalStop = false;
     this.bindSignals();
     try {
@@ -39107,11 +39855,19 @@ var CloudflaredSupervisor = class {
     }
   }
   /**
-   * Intentional graceful stop: cancel any pending restart, signal the child
-   * (SIGTERM), unbind signals, and mark the supervisor stopped. Any exit that
-   * the kill provokes will NOT trigger a restart. Async by lifecycle contract.
+   * Mark the active connected connector as end-to-end verified (called by an
+   * external readiness check or control-plane probe).
    */
-  // eslint-disable-next-line @typescript-eslint/require-await
+  markVerified() {
+    if (this.state === "connected" || this.state === "spawned") {
+      this.state = "verified";
+    }
+  }
+  /**
+   * Bounded graceful shutdown: cancel any pending restart, unbind signals,
+   * send SIGTERM, wait up to `shutdownGraceMs` for exit, escalate to SIGKILL
+   * if still alive, and always clean up the private credential file.
+   */
   async shutdown() {
     this.intentionalStop = true;
     if (this.restartTimer !== null) {
@@ -39120,17 +39876,57 @@ var CloudflaredSupervisor = class {
     }
     this.unbindSignals();
     const child = this.child;
-    this.child = null;
-    this.state = "stopped";
-    if (child) {
+    const generation = this.activeGeneration;
+    if (!child) {
+      this.state = "stopped";
+      this.cleanupCredential();
+      return;
+    }
+    try {
+      const waitForExit = new Promise((resolve) => {
+        if (this.settledGenerations.has(generation) || this.child !== child) {
+          resolve();
+          return;
+        }
+        let finished = false;
+        let graceTimer = null;
+        const done = () => {
+          if (finished)
+            return;
+          finished = true;
+          if (graceTimer !== null) {
+            this.clearTimeoutFn(graceTimer);
+            graceTimer = null;
+          }
+          resolve();
+        };
+        this.exitWaiters.push(done);
+        graceTimer = this.setTimeoutFn(() => {
+          graceTimer = null;
+          if (!finished && this.child === child) {
+            try {
+              child.kill("SIGKILL");
+            } catch (error62) {
+              this.recordError(error62);
+            }
+          }
+          done();
+        }, this.shutdownGraceMs);
+      });
       try {
         child.kill("SIGTERM");
       } catch (error62) {
         this.recordError(error62);
       }
+      await waitForExit;
+    } finally {
+      this.child = null;
+      this.state = "stopped";
+      this.flushExitWaiters();
+      this.cleanupCredential();
     }
   }
-  /** Token-free status snapshot for diagnostics / health. */
+  /** Secret-free status snapshot for diagnostics, CLI JSON, and health. */
   status() {
     return {
       state: this.state,
@@ -39139,102 +39935,143 @@ var CloudflaredSupervisor = class {
       lastError: this.lastError
     };
   }
-  /** Compact health string for `fs.health().tunnel`. */
+  /** Compact health string for runtime health snapshots. */
   healthString() {
     return this.state;
   }
   // --- internals ------------------------------------------------------------
   spawnChild() {
     this.state = "starting";
-    const command = this.resolveBinary();
-    const args = [...CLOUDFLARED_RUN_ARGS, this.tunnelToken];
-    let spawnOptions;
-    if (this.childEnv) spawnOptions = { env: this.childEnv };
-    const child = this.spawn(command, args, spawnOptions);
+    const command = this.resolveAndVerifyBinary();
+    this.cleanupCredential();
+    const credential = this.createCredentialFile(this.tunnelToken);
+    this.activeCredential = credential;
+    const generation = ++this.activeGeneration;
+    const args = [
+      "tunnel",
+      "--no-autoupdate",
+      "run",
+      "--token-file",
+      credential.filePath
+    ];
+    const env = buildNarrowChildEnv(this.childEnv ?? process.env);
+    let child;
+    try {
+      child = this.spawn(command, args, { env });
+    } catch (error62) {
+      this.cleanupCredential();
+      throw error62;
+    }
     this.child = child;
-    this.state = "running";
-    this.pipeLogs(child);
-    child.on("exit", (code, signal) => this.handleExit(code, signal));
+    this.state = "spawned";
+    this.pipeLogs(child, generation);
+    child.on("error", (error62) => {
+      this.handleChildFailure(generation, error62);
+    });
+    child.on("exit", (code, signal) => {
+      this.handleChildExit(generation, code, signal);
+    });
   }
-  /**
-   * Resolve the cloudflared binary path. Order:
-   *   1. an installed `@farthershore/cloudflared-<platform>` optional-dependency
-   *      matching process.platform+arch (the injected locator), then
-   *   2. an explicit `binaryPath` supplied by the host, then
-   *   3. the bare `cloudflared` name on PATH (resolved at spawn time).
-   *
-   * On an unsupported arch (no optional dep, no binaryPath) AND no usable PATH
-   * fallback, this raises a clear, redacted error pointing at the sidecar — it
-   * NEVER downloads a binary at runtime. (Cross-platform binary management is the
-   * optional-dep packages' job, populated at publish time.)
-   */
-  resolveBinary() {
+  resolveAndVerifyBinary() {
     const located = this.locateBinary();
-    if (located) return located;
-    if (this.binaryPath) return this.binaryPath;
-    if (currentBinaryPackageName() !== null) return DEFAULT_BINARY;
-    throw new Error(
-      "cloudflared binary not found for this platform/arch \u2014 install an @farthershore/cloudflared-<platform> package, supply binaryPath, or run the sidecar runner instead (no binary is downloaded at runtime)."
-    );
+    let candidate = located;
+    if (!candidate && this.binaryPath) {
+      candidate = this.binaryPath;
+    }
+    if (!candidate && currentConnectorBinaryPackageName() !== null) {
+      candidate = DEFAULT_CONNECTOR_BINARY;
+    }
+    if (!candidate) {
+      throw new Error("Connector binary not found for this platform/arch \u2014 install the platform connector package or supply binaryPath (no binary is downloaded at runtime).");
+    }
+    return verifyConnectorBinary(candidate, {
+      expectedSha256: this.expectedBinarySha256,
+      strictNoSymlink: this.strictNoSymlink
+    });
   }
-  /** Pipe stdout/stderr to the logger with the tunnel token redacted. */
-  pipeLogs(child) {
-    child.stdout?.on("data", this.makeLineSink());
-    child.stderr?.on("data", this.makeLineSink());
-  }
-  /**
-   * Build a per-stream `data` handler that BUFFERS partial lines across chunks
-   * before redacting. The OS can deliver a single log line in two `data` events
-   * with the boundary mid-token; redacting each chunk independently would let
-   * the two token halves slip through. Buffering until a newline reassembles
-   * the full line (a token never contains a newline), so redaction always sees
-   * the whole token. A trailing partial is held for the next chunk, or flushed
-   * if it grows past a safety cap (cloudflared is line-oriented, so this is a
-   * belt-and-suspenders guard against unbounded buffer growth).
-   */
-  makeLineSink() {
-    let buffer = "";
-    return (chunk) => {
-      buffer += chunkToString(chunk);
-      if (buffer.length > MAX_LOG_LINE_BYTES) {
-        this.emitLogLine(buffer);
-        buffer = "";
-        return;
-      }
-      const parts = buffer.split("\n");
-      buffer = parts.pop() ?? "";
-      for (const part of parts) {
-        this.emitLogLine(part.replace(/\r$/, ""));
+  pipeLogs(child, generation) {
+    const onLine = (line) => {
+      this.logger(line);
+      if (generation === this.activeGeneration && this.state === "spawned" && CONNECTED_LOG_PATTERN.test(line)) {
+        this.consecutiveFailures = 0;
+        this.state = "connected";
+        this.runVerificationHook(generation);
       }
     };
+    const attach = (stream) => {
+      if (!stream)
+        return;
+      const redactor = new BoundedLogRedactor({
+        secrets: this.redactedSecrets,
+        onLine,
+        maxLineBytes: this.maxLogLineBytes,
+        replacement: REDACTED_SECRET
+      });
+      stream.on("data", (chunk) => redactor.push(chunk));
+      stream.on("end", () => redactor.flush());
+      stream.on("close", () => redactor.flush());
+    };
+    attach(child.stdout);
+    attach(child.stderr);
   }
-  emitLogLine(line) {
-    if (line.length === 0) return;
-    this.logger(this.redact(line));
+  runVerificationHook(generation) {
+    if (!this.verifyConnected)
+      return;
+    void this.verifyConnected().then((ok) => {
+      if (ok && generation === this.activeGeneration && !this.intentionalStop && this.state === "connected") {
+        this.state = "verified";
+      }
+    }).catch((error62) => {
+      if (generation === this.activeGeneration) {
+        this.recordError(error62);
+      }
+    });
   }
-  /** Replace every occurrence of the tunnel token with the sentinel. */
-  redact(text) {
-    if (this.tunnelToken.length === 0) return text;
-    return text.split(this.tunnelToken).join(REDACTED_TOKEN);
-  }
-  handleExit(code, _signal) {
+  handleChildFailure(generation, error62) {
+    if (generation !== this.activeGeneration)
+      return;
+    if (this.settledGenerations.has(generation))
+      return;
+    this.settledGenerations.add(generation);
     this.child = null;
+    this.cleanupCredential();
+    this.flushExitWaiters();
+    this.recordError(error62);
     if (this.intentionalStop) {
       this.state = "stopped";
       return;
     }
     this.consecutiveFailures += 1;
-    this.lastError = this.redact(
-      `cloudflared exited unexpectedly (code=${String(code)})`
-    );
+    this.state = "restarting";
+    this.scheduleRestart();
+  }
+  handleChildExit(generation, code, signal) {
+    if (generation !== this.activeGeneration)
+      return;
+    if (this.settledGenerations.has(generation))
+      return;
+    this.settledGenerations.add(generation);
+    this.child = null;
+    this.cleanupCredential();
+    this.flushExitWaiters();
+    if (this.intentionalStop) {
+      this.state = "stopped";
+      return;
+    }
+    this.consecutiveFailures += 1;
+    const reason = signal !== null ? `connector exited unexpectedly (signal=${signal})` : `connector exited unexpectedly (code=${String(code)})`;
+    this.lastError = this.redact(reason);
     this.state = "restarting";
     this.scheduleRestart();
   }
   scheduleRestart() {
-    const delay = this.backoffDelay();
+    if (this.restartTimer !== null)
+      return;
+    const delay = computeBackoffDelayMs(this.consecutiveFailures, this.baseBackoffMs, this.maxBackoffMs, this.backoffJitter, this.random);
     this.restartTimer = this.setTimeoutFn(() => {
       this.restartTimer = null;
-      if (this.intentionalStop) return;
+      if (this.intentionalStop)
+        return;
       this.restarts += 1;
       try {
         this.spawnChild();
@@ -39246,100 +40083,155 @@ var CloudflaredSupervisor = class {
       }
     }, delay);
   }
-  backoffDelay() {
-    const exponent = Math.max(0, this.consecutiveFailures - 1);
-    const raw = this.baseBackoffMs * 2 ** exponent;
-    return Math.min(raw, this.maxBackoffMs);
-  }
   handleStartFailure(error62) {
+    this.cleanupCredential();
     this.recordError(error62);
     this.state = "error";
     this.child = null;
     if (this.failClosed) {
-      throw new Error(this.lastError ?? "cloudflared failed to start");
+      throw new Error(this.lastError ?? "connector failed to start");
     }
   }
   recordError(error62) {
-    let message = String(error62);
-    if (error62 instanceof Error) message = error62.message;
+    const message = error62 instanceof Error ? error62.message : String(error62);
     const redacted = this.redact(message);
     this.lastError = redacted;
     if (this.onError) {
       this.onError(new Error(redacted));
     }
   }
+  redact(text) {
+    return redactSecrets(text, this.redactedSecrets, REDACTED_SECRET);
+  }
+  cleanupCredential() {
+    const handle = this.activeCredential;
+    this.activeCredential = null;
+    if (handle) {
+      handle.cleanup();
+    }
+  }
+  flushExitWaiters() {
+    const waiters = this.exitWaiters;
+    this.exitWaiters = [];
+    for (const resolve of waiters) {
+      resolve();
+    }
+  }
   bindSignals() {
-    if (this.signalsBound) return;
+    if (this.signalsBound)
+      return;
     const proc = nodeProcess();
-    if (!proc) return;
+    if (!proc)
+      return;
     proc.on("SIGTERM", this.signalHandler);
     proc.on("SIGINT", this.signalHandler);
+    proc.on("exit", this.processExitHandler);
     this.signalsBound = true;
   }
   unbindSignals() {
-    if (!this.signalsBound) return;
+    if (!this.signalsBound)
+      return;
     const proc = nodeProcess();
     if (proc) {
       proc.removeListener("SIGTERM", this.signalHandler);
       proc.removeListener("SIGINT", this.signalHandler);
+      proc.removeListener("exit", this.processExitHandler);
     }
     this.signalsBound = false;
   }
 };
-function nodeSpawn() {
+function nodeConnectorSpawn() {
   return (command, args, options) => {
-    const spawnOptions = { stdio: ["ignore", "pipe", "pipe"] };
-    if (options?.env) spawnOptions.env = options.env;
-    return nodeChildSpawn(
-      command,
-      args,
-      spawnOptions
-    );
+    const spawnOptions = {
+      stdio: ["ignore", "pipe", "pipe"],
+      shell: false
+    };
+    if (options?.env)
+      spawnOptions.env = options.env;
+    return nodeChildSpawn(command, args, spawnOptions);
   };
-}
-var LOG_DECODER = new TextDecoder("utf-8");
-function chunkToString(chunk) {
-  if (typeof chunk === "string") return chunk;
-  if (chunk instanceof Uint8Array) {
-    return LOG_DECODER.decode(chunk);
-  }
-  return "";
 }
 function nodeProcess() {
   const proc = globalThis.process;
-  if (proc && typeof proc.on === "function") return proc;
+  if (proc && typeof proc.on === "function")
+    return proc;
   return null;
 }
-function currentBinaryPackageName() {
-  const proc = globalThis.process;
-  if (!proc?.platform || !proc.arch) return null;
-  return CLOUDFLARED_BINARY_PACKAGES[`${proc.platform}-${proc.arch}`] ?? null;
-}
-function defaultLocateBinary() {
-  const pkg = currentBinaryPackageName();
-  if (!pkg) return null;
-  try {
-    const require2 = createRequire(import.meta.url);
-    const manifestPath = require2.resolve(`${pkg}/package.json`);
-    return resolvePackageBinary(require2, pkg, manifestPath);
-  } catch {
-    return null;
+
+// ../tunnel-connector/dist/local-control-server.js
+var MAX_CONTROL_BODY_BYTES = 256 * 1024;
+
+// src/core/tunnel.ts
+var CloudflaredSupervisor = class {
+  inner;
+  constructor(options) {
+    const innerOptions = {
+      tunnelToken: options.tunnelToken,
+      spawn: options.spawn
+    };
+    if (options.binaryPath !== void 0) {
+      innerOptions.binaryPath = options.binaryPath;
+    }
+    if (options.expectedBinarySha256 !== void 0) {
+      innerOptions.expectedBinarySha256 = options.expectedBinarySha256;
+    }
+    if (options.locateBinary !== void 0) {
+      innerOptions.locateBinary = options.locateBinary;
+    }
+    if (options.logger !== void 0) innerOptions.logger = options.logger;
+    if (options.onError !== void 0) innerOptions.onError = options.onError;
+    if (options.verifyConnected !== void 0) {
+      innerOptions.verifyConnected = options.verifyConnected;
+    }
+    if (options.failClosed !== void 0) {
+      innerOptions.failClosed = options.failClosed;
+    }
+    if (options.baseBackoffMs !== void 0) {
+      innerOptions.baseBackoffMs = options.baseBackoffMs;
+    }
+    if (options.maxBackoffMs !== void 0) {
+      innerOptions.maxBackoffMs = options.maxBackoffMs;
+    }
+    if (options.backoffJitter !== void 0) {
+      innerOptions.backoffJitter = options.backoffJitter;
+    }
+    if (options.random !== void 0) innerOptions.random = options.random;
+    if (options.shutdownGraceMs !== void 0) {
+      innerOptions.shutdownGraceMs = options.shutdownGraceMs;
+    }
+    if (options.setTimeoutFn !== void 0) {
+      innerOptions.setTimeoutFn = options.setTimeoutFn;
+    }
+    if (options.clearTimeoutFn !== void 0) {
+      innerOptions.clearTimeoutFn = options.clearTimeoutFn;
+    }
+    if (options.childEnv !== void 0)
+      innerOptions.childEnv = options.childEnv;
+    this.inner = new ConnectorSupervisor(innerOptions);
   }
-}
-function resolvePackageBinary(require2, pkg, manifestPath) {
-  let sep = "/";
-  if (manifestPath.includes("\\")) sep = "\\";
-  const root = manifestPath.slice(0, manifestPath.lastIndexOf(sep));
-  const manifest = require2(manifestPath);
-  const binField = manifest.bin;
-  let relative = `bin${sep}cloudflared`;
-  if (typeof binField === "string") {
-    relative = binField;
-  } else if (binField?.cloudflared !== void 0) {
-    relative = binField.cloudflared;
+  /** Start supervising the connector child process. */
+  async start() {
+    await this.inner.start();
   }
-  const normalized = relative.replace(/^\.[\\/]/, "");
-  return `${root}${sep}${normalized}`;
+  /** Mark a connected supervisor as end-to-end verified. */
+  markVerified() {
+    this.inner.markVerified();
+  }
+  /** Intentional bounded graceful stop (SIGTERM -> SIGKILL) and credential cleanup. */
+  async shutdown() {
+    await this.inner.shutdown();
+  }
+  /** Secret-free status snapshot for diagnostics / health. */
+  status() {
+    return this.inner.status();
+  }
+  /** Compact health string for `fs.health().tunnel`. */
+  healthString() {
+    return this.inner.healthString();
+  }
+};
+function nodeSpawn() {
+  return nodeConnectorSpawn();
 }
 
 // src/core/runtime.ts
@@ -39356,12 +40248,17 @@ function rejectRemovedInitOptions(options) {
       "The `verification` option was removed in @farthershore/backend 0.24.0: every request is verified against the gateway's signature, and there is no opt-out. Remove the option."
     );
   }
+  if (Object.hasOwn(options, "environments")) {
+    throw invalidConfiguration(
+      "The plural `environments` option was removed: each SDK instance serves one exact backend and environment. Pass singular `backend` / `environment` (or set FS_BACKEND / FS_ENVIRONMENT) instead."
+    );
+  }
 }
 var DEFAULT_CORE_URL = "https://core.farthershore.com";
 var SDK_VERSION = sdkVersion();
 function sdkVersion() {
-  if ("0.31.2".length > 0) {
-    return "0.31.2";
+  if ("0.32.0".length > 0) {
+    return "0.32.0";
   }
   return "0.0.0-dev";
 }
@@ -39373,32 +40270,48 @@ var FartherShore = class {
   fetchImpl;
   meteringEnabledOverride;
   secretKey;
+  trustedRoots;
   coreUrl;
   instanceId;
-  environmentSelectors;
+  backendTarget;
+  environmentSelector;
+  hasExplicitTarget;
   tunnelOptions;
   nonceCache;
   replayProtectionDiagnostic;
   shutdownManager = new ShutdownManager();
   /** Bounds the on-demand bootstrap refreshes an unknown route id can trigger. */
   routeRefreshLimiter = new RouteRefreshLimiter();
-  jwks = null;
+  keyId = null;
   postStreamUsageClient = null;
   tunnel = null;
   bootstrapped = false;
+  pinnedIdentity = null;
   constructor(options = {}) {
     rejectRemovedInitOptions(options);
     const env = options.env ?? readProcessEnv();
     const secretKey = options.secretKey ?? env[SECRET_KEY_ENV] ?? "";
     const coreUrl = options.coreUrl ?? env.FS_CORE_URL ?? DEFAULT_CORE_URL;
     this.secretKey = secretKey;
+    this.trustedRoots = options.trustedRoots;
     this.coreUrl = coreUrl;
     this.logger = options.logger ?? consoleLogger;
     this.fetchImpl = options.fetchImpl ?? globalThis.fetch;
     this.meteringEnabledOverride = options.metering?.enabled ?? true;
     this.tunnelOptions = options.tunnel ?? {};
     this.instanceId = options.instanceId;
-    this.environmentSelectors = environmentSelectorsFrom(options.environments);
+    this.backendTarget = parseBackendTarget(
+      options.backend ?? env[BACKEND_ENV]
+    );
+    this.environmentSelector = environmentSelectorFrom(
+      options.environment ?? env[ENVIRONMENT_ENV]
+    );
+    if (this.backendTarget !== void 0 && this.environmentSelector === void 0) {
+      throw invalidConfiguration(
+        "Specify both `backend` (FS_BACKEND) and `environment` (FS_ENVIRONMENT) so this runtime binds one exact deployment target."
+      );
+    }
+    this.hasExplicitTarget = this.backendTarget !== void 0 && this.environmentSelector !== void 0;
     const replay = resolveReplayProtection({ nonceStore: options.nonceStore });
     this.nonceCache = replay.store;
     this.replayProtectionDiagnostic = replay.diagnostic;
@@ -39409,23 +40322,34 @@ var FartherShore = class {
     if (options.instanceId) {
       bootstrapRequest.instanceId = options.instanceId;
     }
+    if (this.hasExplicitTarget) {
+      bootstrapRequest.target = {
+        backend: this.backendTarget,
+        environment: this.environmentSelector.toTargetString()
+      };
+    }
     this.bootstrapClient = new BootstrapClient({
       secretKey,
       coreUrl,
       fetchImpl: this.fetchImpl,
       request: bootstrapRequest
     });
-    this.webhooks = new RuntimeWebhookReceiver(options.webhooks ?? {}, {
+    const webhookOptions = { ...options.webhooks };
+    webhookOptions.roots ??= this.trustedRoots;
+    this.webhooks = new RuntimeWebhookReceiver(webhookOptions, {
       secretKey,
-      apiUrl: coreUrl,
-      fetchImpl: this.fetchImpl,
-      serves: (label) => servesEnvironment(this.environmentSelectors, label),
+      serves: (label) => {
+        if (this.pinnedIdentity?.environmentId !== void 0 && label.id !== this.pinnedIdentity.environmentId) {
+          return false;
+        }
+        return servesEnvironment(this.environmentSelector, label);
+      },
       authorization: async (environmentId) => {
         let config2 = await this.ensureBootstrapped();
-        if (!config2.environments.some((label) => label.id === environmentId) && this.routeRefreshLimiter.tryAcquire(
+        if (this.pinnedIdentity?.environmentId === void 0 && !config2.environments.some((label) => label.id === environmentId) && this.routeRefreshLimiter.tryAcquire(
           `webhook-environment:${environmentId}`
         )) {
-          config2 = await this.bootstrapClient.refresh();
+          config2 = await this.refreshPinnedBootstrap();
         }
         return {
           businessId: config2.business.id,
@@ -39448,12 +40372,7 @@ var FartherShore = class {
   /** Load the backend configuration and prepare request verification and metering. */
   async ensureBootstrapped() {
     const config2 = await this.bootstrapClient.get();
-    if (!this.jwks) {
-      this.jwks = new JwksClient({
-        jwksUrl: config2.verification.jwksUrl,
-        fetchImpl: this.fetchImpl
-      });
-    }
+    this.pinOrVerifyIdentity(config2);
     if (!this.postStreamUsageClient && config2.metering.enabled) {
       this.postStreamUsageClient = new PostStreamUsageClient({
         config: config2.metering,
@@ -39463,6 +40382,36 @@ var FartherShore = class {
     }
     this.bootstrapped = true;
     return config2;
+  }
+  async refreshPinnedBootstrap() {
+    const fresh = await this.bootstrapClient.refresh();
+    this.pinOrVerifyIdentity(fresh);
+    return fresh;
+  }
+  /**
+   * Pin this process's immutable deployment identity on first bootstrap and
+   * reject any refresh that attempts to change business, backend, environment,
+   * or epoch (e.g. an environment deleted and recreated with the same slug).
+   */
+  pinOrVerifyIdentity(config2) {
+    const exactEnvId = exactEnvironmentIdOf(config2, this.hasExplicitTarget);
+    const epoch = config2.environment.epoch;
+    if (this.pinnedIdentity === null) {
+      const next = {
+        businessId: config2.business.id,
+        backendId: config2.backend.id
+      };
+      if (exactEnvId !== void 0) next.environmentId = exactEnvId;
+      if (epoch !== void 0) next.environmentEpoch = epoch;
+      this.pinnedIdentity = Object.freeze(next);
+      return;
+    }
+    if (config2.business.id !== this.pinnedIdentity.businessId || config2.backend.id !== this.pinnedIdentity.backendId || this.pinnedIdentity.environmentId !== void 0 && exactEnvId !== this.pinnedIdentity.environmentId || this.pinnedIdentity.environmentEpoch !== void 0 && epoch !== this.pinnedIdentity.environmentEpoch) {
+      throw new FartherShoreError(
+        ErrorCode.ENVIRONMENT_MISMATCH,
+        "bootstrap refresh attempted to change or widen this runtime's pinned deployment identity"
+      );
+    }
   }
   /**
    * Call once before listening for requests to compare the routes your Express
@@ -39539,42 +40488,40 @@ var FartherShore = class {
    */
   async verifyRequest(input2, options = {}) {
     const config2 = await this.ensureBootstrapped();
-    if (!this.jwks) {
-      throw new FartherShoreError(
-        ErrorCode.JWKS_UNAVAILABLE,
-        "JWKS client is not initialized"
-      );
-    }
+    this.keyId ??= secretKeyId2(this.secretKey);
     const knownRouteIds = new Set(config2.routes.map((r) => r.id));
-    const context = await verifyRequest(input2, {
-      jwks: this.jwks,
+    const verifyDeps = {
+      keyId: await this.keyId,
+      roots: this.trustedRoots ?? PINNED_PLATFORM_ROOTS,
       nonceCache: this.nonceCache,
-      businessId: config2.business.id,
-      backendIds: new Set(config2.backendIds),
+      businessId: this.pinnedIdentity?.businessId ?? config2.business.id,
+      backendId: this.pinnedIdentity?.backendId ?? config2.backend.id,
       ...environmentAcceptsOf(config2.environment),
-      environmentSelectors: this.environmentSelectors,
+      environmentSelector: this.environmentSelector,
       knownRouteIds,
       environments: config2.environments,
       cachedPolicyVersion: config2.policyVersion,
-      // HOLE G1 — a route ADDED by a green env apply reaches the gateway at
-      // once but this process only at the next bootstrap (default 3600s), so
-      // perfectly-signed requests for it were rejected for up to an hour. A
-      // valid signature naming an unknown route now buys ONE refresh, rate
-      // limited per unknown id so bogus ids cannot fan out to core.
+      // A valid signature naming an unknown route buys ONE refresh, rate
+      // limited per unknown id so bogus ids cannot fan out to core. Refresh
+      // never widens or changes the pinned deployment identity.
       refreshRouteSet: async () => {
-        const fresh = await this.bootstrapClient.refresh();
+        const fresh = await this.refreshPinnedBootstrap();
         return {
-          backendIds: new Set(fresh.backendIds),
           knownRouteIds: new Set(fresh.routes.map((r) => r.id)),
           environments: fresh.environments,
           policyVersion: fresh.policyVersion
         };
       },
       routeRefreshLimiter: this.routeRefreshLimiter,
-      bootstrapAgeSeconds: () => this.bootstrapClient.ageSeconds() ?? 0,
-      clockSkewSeconds: config2.verification.clockSkewSeconds,
-      replayWindowSeconds: config2.verification.replayWindowSeconds
-    });
+      bootstrapAgeSeconds: () => this.bootstrapClient.ageSeconds() ?? 0
+    };
+    if (this.pinnedIdentity?.environmentId !== void 0) {
+      verifyDeps.expectedEnvironmentId = this.pinnedIdentity.environmentId;
+    }
+    if (this.pinnedIdentity?.environmentEpoch !== void 0) {
+      verifyDeps.expectedEnvironmentEpoch = this.pinnedIdentity.environmentEpoch;
+    }
+    const context = await verifyRequest(input2, verifyDeps);
     const report = this.buildReportFn(context, input2, options.responseSink);
     return { ...context, report, meterStream: createMeterStream(report) };
   }
@@ -39612,7 +40559,9 @@ var FartherShore = class {
         const usage = {
           requestId: context.requestId,
           subscriptionId: subscriptionId2,
-          meters
+          meters,
+          // The signed report URL: late usage goes back through the gateway.
+          reportUrl: context.reportUrl
         };
         if (unitsConsumed) {
           usage.unitsConsumed = unitsConsumed;
@@ -39725,6 +40674,33 @@ var FartherShore = class {
 };
 function initFromEnv(options = {}) {
   return new FartherShore(options);
+}
+function parseBackendTarget(value) {
+  if (value === void 0) return void 0;
+  if (typeof value !== "string") {
+    throw invalidConfiguration(
+      "`backend` must be a non-empty backend slug or id"
+    );
+  }
+  const trimmed = value.trim();
+  if (trimmed.length === 0 || trimmed !== value || trimmed === "*" || trimmed.toLowerCase() === "all") {
+    throw invalidConfiguration(
+      "`backend` must name one concrete backend slug or id (wildcards and empty values are not allowed)"
+    );
+  }
+  return trimmed;
+}
+function exactEnvironmentIdOf(config2, hasExplicitTarget) {
+  if (hasExplicitTarget || config2.environment.epoch !== void 0) {
+    return config2.environment.id;
+  }
+  if (config2.environment.scope === EnvironmentKind.PRODUCTION) {
+    return null;
+  }
+  if (config2.environment.scope?.startsWith("env:")) {
+    return config2.environment.id;
+  }
+  return void 0;
 }
 function readProcessEnv() {
   const maybeProcess = globalThis.process;
@@ -39894,22 +40870,22 @@ function refusalOf(error62) {
   };
 }
 function fail(res, error62, options, req, logger) {
-  const refusal = refusalOf(error62);
+  const refusal2 = refusalOf(error62);
   const report = options.onVerificationError ?? ((d) => {
     logger.warn(`[farthershore] request rejected (${d.code}): ${d.message}`);
   });
   try {
     report({
-      code: refusal.code,
+      code: refusal2.code,
       // public-vocabulary-allow(*.message): handed to the server-side hook or logger, never to the caller.
-      message: refusal.message,
-      status: refusal.status,
+      message: refusal2.message,
+      status: refusal2.status,
       method: req.method ?? "",
       path: req.url ?? ""
     });
   } catch {
   }
-  res.status(refusal.status).json({ error: refusal.code, ...refusal.details });
+  res.status(refusal2.status).json({ error: refusal2.code, ...refusal2.details });
 }
 function stripFartherShoreHeaders(req) {
   const headers = req.headers;
@@ -40185,16 +41161,16 @@ var DevTraceSink = class {
 };
 
 // src/testing/keysFile.ts
-import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync as chmodSync2, mkdirSync, readFileSync as readFileSync2, writeFileSync as writeFileSync2 } from "node:fs";
 import { dirname } from "node:path";
 var DEFAULT_KEYS_FILE = ".farthershore/dev-keys.json";
 function writeDevKeysFile(path, contents) {
   mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, JSON.stringify(contents, null, 2), { mode: 384 });
-  chmodSync(path, 384);
+  writeFileSync2(path, JSON.stringify(contents, null, 2), { mode: 384 });
+  chmodSync2(path, 384);
 }
 function readDevKeysFile(path = DEFAULT_KEYS_FILE) {
-  const raw = readFileSync(path, "utf8");
+  const raw = readFileSync2(path, "utf8");
   return JSON.parse(raw);
 }
 function personaClientFromKeysFile(path = DEFAULT_KEYS_FILE, options = {}) {
@@ -40265,12 +41241,14 @@ function createDevRuntime(options) {
   const personaClient = createPersonaClient(personaContext);
   const runtimeOptions = {
     secretKey: keys2.secretKey,
+    // The dev gateway's certificates chain to this throwaway root.
+    trustedRoots: [keys2.root],
     coreUrl: DEV_CORE_URL,
     fetchImpl: gateway.fetchImpl,
     env: {}
   };
-  if (options.environmentSelectors) {
-    runtimeOptions.environments = options.environmentSelectors;
+  if (options.environmentSelector) {
+    runtimeOptions.environment = options.environmentSelector;
   }
   if (options.logger) runtimeOptions.logger = options.logger;
   const fs = initFromEnv(runtimeOptions);
@@ -40384,8 +41362,9 @@ function createLocalDevRuntime(options = {}) {
     traceJsonl: (line) => appendJsonl(tracePath, line)
   };
   if (personas) devOptions.personas = personas;
-  if (options.environments) {
-    devOptions.environmentSelectors = options.environments;
+  if (options.environment !== void 0) {
+    const selector2 = environmentSelectorFrom(options.environment);
+    if (selector2) devOptions.environmentSelector = selector2;
   }
   const runtime = createDevRuntime(devOptions);
   const keysFile = {
@@ -40417,9 +41396,9 @@ function printBanner(mode, runtime, tracePath, logger) {
   logger.warn(lines.join("\n"));
 }
 function loadPersonasFile() {
-  if (!existsSync(PERSONAS_FILE)) return void 0;
+  if (!existsSync2(PERSONAS_FILE)) return void 0;
   try {
-    return JSON.parse(readFileSync2(PERSONAS_FILE, "utf8"));
+    return JSON.parse(readFileSync3(PERSONAS_FILE, "utf8"));
   } catch {
     return void 0;
   }
@@ -40450,13 +41429,7 @@ function splitUrl2(req) {
 }
 
 // src/testing/webhooks.ts
-function signWebhookForTesting(input2) {
-  let secrets;
-  if (typeof input2.secret === "string") {
-    secrets = [input2.secret];
-  } else {
-    secrets = [...input2.secret];
-  }
+async function signWebhookForTesting(input2) {
   const id = input2.id ?? `test_${crypto.randomUUID()}`;
   const environment2 = testEnvironment(input2);
   const envelope = {
@@ -40470,10 +41443,14 @@ function signWebhookForTesting(input2) {
   };
   const body = JSON.stringify(envelope);
   const timestamp2 = input2.timestamp ?? Math.floor(Date.now() / 1e3);
-  const signed = signWebhook({ id, timestamp: timestamp2, body, secrets });
   const headers = {
-    [HTTP_HEADER_NAMES.contentType]: JSON_CONTENT_TYPE,
-    ...signed,
+    ...await signWebhookBodyForTesting({
+      secretKey: input2.secretKey,
+      keyIds: input2.keyIds,
+      id,
+      timestamp: timestamp2,
+      body
+    }),
     [WEBHOOK_HEADER_NAMES.event]: input2.type
   };
   return {
@@ -40506,21 +41483,69 @@ function testEnvironment(input2) {
     branch: null
   };
 }
+async function signWebhookBodyForTesting(input2) {
+  const timestamp2 = input2.timestamp ?? Math.floor(Date.now() / 1e3);
+  let claims = {};
+  try {
+    claims = JSON.parse(input2.body);
+  } catch {
+  }
+  const keyIds = [
+    ...input2.keyIds ?? [await secretKeyId2(input2.secretKey)]
+  ].sort();
+  const certificate = await certify({
+    purpose: "webhook",
+    kid: TEST_KID,
+    publicJwk: TEST_PRIVATE_JWK,
+    rootPrivateJwk: TEST_ROOT_PRIVATE_JWK,
+    rootKid: TEST_ROOT_KID,
+    timestamp: timestamp2
+  });
+  const text = (value) => {
+    if (typeof value === "string") return value;
+    return "";
+  };
+  const signature = await signWebhookStringV22(
+    buildWebhookSigningStringV22({
+      webhookId: input2.id,
+      timestamp: timestamp2,
+      businessId: text(claims.businessId),
+      environmentId: text(claims.environmentId),
+      eventType: text(claims.type),
+      bodyHash: await hashBody2(new TextEncoder().encode(input2.body)),
+      keyIds,
+      certificateKid: TEST_KID
+    }),
+    await importSigningKey(TEST_PRIVATE_JWK)
+  );
+  const v2 = WEBHOOK_SIGNING_HEADER_NAMES;
+  return {
+    [HTTP_HEADER_NAMES.contentType]: JSON_CONTENT_TYPE,
+    [v2.signature]: signature,
+    [v2.certificate]: certificate,
+    [v2.webhookId]: input2.id,
+    [v2.timestamp]: String(timestamp2),
+    [v2.keyIds]: keyIds.join(",")
+  };
+}
 export {
   AuthzDecision,
   CONTEXT_HEADER_NAME,
   DEFAULT_KEYS_FILE,
   DEFAULT_PERSONAS,
   DEV_CORE_URL,
-  DEV_JWKS_URL,
   DEV_METERING_ENDPOINT,
   DevModeInProductionError,
   DevTraceSink,
   DevUsageSink,
   SIGNED_HEADER_NAMES,
+  TEST_KEY_ID,
   TEST_KID,
   TEST_PRIVATE_JWK,
   TEST_PUBLIC_JWK,
+  TEST_ROOTS,
+  TEST_ROOT_KID,
+  TEST_ROOT_PRIVATE_JWK,
   assertNotProduction,
   buildPersonaMap,
   createDevGateway,
@@ -40532,11 +41557,9 @@ export {
   generateDevSignerKeys,
   isProductionEnv,
   makeSignedRequest,
-  memoryJwks,
   personaClientFromKeysFile,
   readDevKeysFile,
   redactValue,
   signWebhookForTesting,
-  unreachableJwks,
   writeDevKeysFile
 };

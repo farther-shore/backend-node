@@ -1,89 +1,5 @@
 import { createRequire as __createRequire } from "node:module";const require=__createRequire(import.meta.url);
 
-// ../contracts/dist/webhooks/standard-webhooks.js
-import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-var WEBHOOK_ID_HEADER = "webhook-id";
-var WEBHOOK_TIMESTAMP_HEADER = "webhook-timestamp";
-var WEBHOOK_SIGNATURE_HEADER = "webhook-signature";
-var WEBHOOK_SIGNATURE_VERSION = "v1";
-var WEBHOOK_TIMESTAMP_TOLERANCE_SECONDS = 300;
-var WEBHOOK_SECRET_PREFIX = "fswh_";
-function webhookSecretKeyBytes(secret) {
-  const key = secret.startsWith(WEBHOOK_SECRET_PREFIX) ? Buffer.from(secret.slice(WEBHOOK_SECRET_PREFIX.length), "base64") : secret.startsWith("whsec_") ? Buffer.from(secret.slice("whsec_".length), "base64") : Buffer.from(secret, "utf8");
-  if (key.length === 0) {
-    throw new Error("webhook secret resolves to an empty signing key \u2014 the configured secret must be a non-empty fswh_ value");
-  }
-  return key;
-}
-function webhookSignedContent(id, timestamp, body) {
-  return `${id}.${timestamp}.${body}`;
-}
-function readHeader(headers, name) {
-  if (typeof headers.get === "function") {
-    return headers.get(name) ?? void 0;
-  }
-  const record = headers;
-  const direct = record[name] ?? record[name.toLowerCase()];
-  if (direct !== void 0)
-    return Array.isArray(direct) ? direct[0] : direct;
-  const lower = name.toLowerCase();
-  for (const key of Object.keys(record)) {
-    if (key.toLowerCase() === lower) {
-      const value = record[key];
-      return Array.isArray(value) ? value[0] : value;
-    }
-  }
-  return void 0;
-}
-function parseWebhookSignatureHeader(header) {
-  const macs = [];
-  for (const entry of header.split(" ")) {
-    if (entry.length === 0)
-      continue;
-    const comma = entry.indexOf(",");
-    if (comma <= 0)
-      continue;
-    if (entry.slice(0, comma) !== WEBHOOK_SIGNATURE_VERSION)
-      continue;
-    macs.push(entry.slice(comma + 1));
-  }
-  return macs;
-}
-function verifyWebhook(input) {
-  const id = readHeader(input.headers, WEBHOOK_ID_HEADER);
-  const timestampRaw = readHeader(input.headers, WEBHOOK_TIMESTAMP_HEADER);
-  const signatureRaw = readHeader(input.headers, WEBHOOK_SIGNATURE_HEADER);
-  if (!id || !timestampRaw || !signatureRaw) {
-    return { ok: false, reason: "missing_headers" };
-  }
-  if (!/^\d{1,12}$/.test(timestampRaw)) {
-    return { ok: false, reason: "invalid_timestamp" };
-  }
-  const timestamp = Number(timestampRaw);
-  const nowSeconds = Math.floor((input.now ?? Date.now)() / 1e3);
-  const tolerance = input.toleranceSeconds ?? WEBHOOK_TIMESTAMP_TOLERANCE_SECONDS;
-  if (Math.abs(nowSeconds - timestamp) > tolerance) {
-    return { ok: false, reason: "timestamp_out_of_tolerance" };
-  }
-  const body = typeof input.body === "string" ? input.body : Buffer.from(input.body).toString("utf8");
-  const presented = parseWebhookSignatureHeader(signatureRaw).map((mac) => Buffer.from(mac, "base64"));
-  for (const secret of input.secrets) {
-    let keyBytes;
-    try {
-      keyBytes = webhookSecretKeyBytes(secret);
-    } catch {
-      continue;
-    }
-    const expected = Buffer.from(createHmac("sha256", keyBytes).update(webhookSignedContent(id, timestamp, body)).digest("base64"), "base64");
-    for (const candidate of presented) {
-      if (candidate.length === expected.length && timingSafeEqual(candidate, expected)) {
-        return { ok: true, id, timestamp };
-      }
-    }
-  }
-  return { ok: false, reason: "no_matching_signature" };
-}
-
 // src/core/vocabulary.ts
 var ErrorCode = {
   // Refusals of a request (body `{ "error": "<code>" }`).
@@ -326,10 +242,14 @@ var RUNTIME_ERROR_CODE_TO_ERROR_CODE = {
   // A visible route whose surface set excludes the caller → 403.
   [RUNTIME_ERROR_CODES.surfaceNotAllowed]: "FORBIDDEN"
 };
+var SECRET_KEY_PREFIXES = {
+  live: "fsrt_live_",
+  test: "fsrt_test_"
+};
 var WEBHOOK_HEADER_NAMES = {
-  id: "webhook-id",
-  timestamp: "webhook-timestamp",
-  signature: "webhook-signature",
+  id: "x-fs-webhook-id",
+  timestamp: "x-fs-webhook-timestamp",
+  signature: "x-fs-webhook-signature",
   event: "x-fs-webhook-event"
 };
 var HTTP_HEADER_NAMES = {
@@ -342,6 +262,13 @@ var HTTP_HEADER_NAMES = {
 };
 var JSON_CONTENT_TYPE = "application/json";
 var MAX_BODY_BYTES = 10 * 1024 * 1024;
+var WEBHOOK_SIGNING_HEADER_NAMES = {
+  signature: "x-fs-webhook-signature",
+  certificate: "x-fs-certificate",
+  webhookId: "x-fs-webhook-id",
+  timestamp: "x-fs-webhook-timestamp",
+  keyIds: "x-fs-key-ids"
+};
 
 // src/webhooks/types.ts
 var WEBHOOK_EVENT_NAMES = [
@@ -360,12 +287,10 @@ var WEBHOOK_EVENT_NAMES = [
   WebhookEventType.CUSTOMER_MEMBER_UPDATED,
   WebhookEventType.CUSTOMER_MEMBER_REMOVED
 ];
-var WEBHOOK_ID_HEADER2 = WEBHOOK_HEADER_NAMES.id;
-var WEBHOOK_TIMESTAMP_HEADER2 = WEBHOOK_HEADER_NAMES.timestamp;
-var WEBHOOK_SIGNATURE_HEADER2 = WEBHOOK_HEADER_NAMES.signature;
+var WEBHOOK_ID_HEADER = WEBHOOK_HEADER_NAMES.id;
+var WEBHOOK_TIMESTAMP_HEADER = WEBHOOK_HEADER_NAMES.timestamp;
+var WEBHOOK_SIGNATURE_HEADER = WEBHOOK_HEADER_NAMES.signature;
 var WEBHOOK_EVENT_HEADER = WEBHOOK_HEADER_NAMES.event;
-var WEBHOOK_TIMESTAMP_TOLERANCE_SECONDS2 = 300;
-var WEBHOOK_SECRET_PREFIX2 = "fswh_";
 
 // src/core/errors.ts
 var FartherShoreError = class extends Error {
@@ -405,9 +330,454 @@ function invalidConfiguration(message) {
   return new FartherShoreError(ErrorCode.INVALID_CONFIGURATION, message);
 }
 
+// ../contracts/dist/runtime.js
+var FS_SECRET_KEY_ENV = "FS_SECRET_KEY";
+var RESPONSE_METERING_HEADER_NAMES = {
+  payload: "x-fs-metering",
+  signature: "x-fs-metering-sig",
+  token: "x-fs-metering-token"
+};
+var RESPONSE_METERING_TOKEN_CONTRACT = {
+  environmentVariable: FS_SECRET_KEY_ENV,
+  presentation: RESPONSE_METERING_HEADER_NAMES.token,
+  storage: "sha256-hash-only"
+};
+var MAX_BODY_BYTES2 = 10 * 1024 * 1024;
+var STREAMING_EXEMPT_CONTENT_TYPES = [
+  "text/event-stream",
+  "application/octet-stream",
+  "multipart/form-data"
+];
+var STREAMING_EXEMPT_CONTENT_TYPE_SET2 = new Set(STREAMING_EXEMPT_CONTENT_TYPES);
+async function hashBody(body) {
+  const bytes = new Uint8Array(body);
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return toHex(new Uint8Array(digest));
+}
+var MAX_CONTEXT_HEADER_LENGTH = 16 * 1024;
+function toHex(bytes) {
+  let out = "";
+  for (const b of bytes)
+    out += b.toString(16).padStart(2, "0");
+  return out;
+}
+
+// ../contracts/dist/request-signing-v2.js
+var REQUEST_SIGNING_V2_WINDOW_SECONDS = 60;
+var REQUEST_SIGNING_V2_CLOCK_SKEW_SECONDS = 5;
+var PLATFORM_CERTIFICATE_MAX_LIFETIME_SECONDS = 7 * 24 * 60 * 60;
+var REQUEST_SIGNING_V2_MAX_KEY_IDS = 16;
+var REQUEST_SIGNING_V2_ERROR_CODES = {
+  /** The certificate is missing, malformed, badly signed, or the wrong purpose. */
+  certificateInvalid: "certificate_invalid",
+  /** The certificate is outside its validity window, or longer than allowed. */
+  certificateExpired: "certificate_expired",
+  /** The certificate names a root this SDK release does not pin. */
+  unknownPlatformRoot: "unknown_platform_root",
+  /** The signature is missing, malformed, or does not verify. */
+  badSignature: "bad_signature",
+  /** The timestamp is outside the signed window. */
+  expiredSignature: "expired_signature",
+  /** This process's secret key is not among the signed key ids. */
+  keyNotAuthorized: "key_not_authorized",
+  /** The request was signed for another backend. */
+  backendMismatch: "backend_mismatch",
+  /** The request was signed for another environment. */
+  environmentMismatch: "environment_mismatch",
+  /** The request was signed for another business. */
+  businessMismatch: "business_mismatch",
+  /** The recomputed body hash differs from the signed one. */
+  bodyHashMismatch: "body_hash_mismatch"
+};
+var LINE = "\n";
+var KV = ":";
+var HEX_64 = /^[0-9a-f]{64}$/;
+var KID = /^[A-Za-z0-9._-]{1,64}$/;
+var B64URL = /^[A-Za-z0-9_-]+$/;
+var ED25519 = "Ed25519";
+function b64urlEncode(bytes) {
+  let binary = "";
+  for (const byte of bytes)
+    binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+function b64urlDecode(text) {
+  if (text === "" || !B64URL.test(text))
+    return null;
+  try {
+    const padded = text.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - text.length % 4) % 4);
+    const binary = atob(padded);
+    const out = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i += 1)
+      out[i] = binary.charCodeAt(i);
+    return b64urlEncode(out) === text ? out : null;
+  } catch {
+    return null;
+  }
+}
+function toHex2(bytes) {
+  let out = "";
+  for (const byte of bytes)
+    out += byte.toString(16).padStart(2, "0");
+  return out;
+}
+function assertLineValue(field, value) {
+  if (value.includes(LINE) || value.includes("\r")) {
+    throw new Error(`${field} must not contain a line break`);
+  }
+}
+function isSafeNonNegativeInteger(value) {
+  return Number.isSafeInteger(value) && value >= 0;
+}
+function serializeLines(order, values) {
+  return order.map((field) => {
+    const value = values[field];
+    assertLineValue(field, value);
+    return `${field}${KV}${value}`;
+  }).join(LINE);
+}
+function parseLines(order, text) {
+  const lines = text.split(LINE);
+  if (lines.length !== order.length)
+    return null;
+  const out = {};
+  for (let i = 0; i < order.length; i += 1) {
+    const line = lines[i];
+    const prefix = `${order[i]}${KV}`;
+    if (!line.startsWith(prefix) || line.includes("\r"))
+      return null;
+    out[order[i]] = line.slice(prefix.length);
+  }
+  return out;
+}
+async function secretKeyId(secret) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(secret));
+  return toHex2(new Uint8Array(digest));
+}
+async function importRawEd25519PublicKey(publicKeyB64Url) {
+  const raw = b64urlDecode(publicKeyB64Url);
+  if (raw === null || raw.length !== 32)
+    return null;
+  try {
+    return await crypto.subtle.importKey("raw", raw, { name: ED25519 }, false, [
+      "verify"
+    ]);
+  } catch {
+    return null;
+  }
+}
+async function ed25519Verify(publicKeyB64Url, signatureB64Url, message) {
+  const key = await importRawEd25519PublicKey(publicKeyB64Url);
+  const signature = b64urlDecode(signatureB64Url);
+  if (key === null || signature === null || signature.length !== 64) {
+    return false;
+  }
+  return crypto.subtle.verify(ED25519, key, signature, new TextEncoder().encode(message));
+}
+var PLATFORM_CERTIFICATE_FIELDS = [
+  "fs-certificate",
+  "purpose",
+  "kid",
+  "public-key",
+  "not-before",
+  "not-after",
+  "root-kid"
+];
+var CERTIFICATE_VERSION = "1";
+var PURPOSES = ["request", "webhook"];
+function parsePlatformCertificate(wire) {
+  const parts = wire.split(".");
+  if (parts.length !== 2)
+    return null;
+  const textBytes = b64urlDecode(parts[0]);
+  if (textBytes === null)
+    return null;
+  let text;
+  try {
+    text = new TextDecoder("utf-8", { fatal: true }).decode(textBytes);
+  } catch {
+    return null;
+  }
+  const fields = parseLines(PLATFORM_CERTIFICATE_FIELDS, text);
+  if (fields === null || fields["fs-certificate"] !== CERTIFICATE_VERSION) {
+    return null;
+  }
+  const purpose = fields.purpose;
+  const notBefore = /^(0|[1-9][0-9]*)$/.test(fields["not-before"]) ? Number(fields["not-before"]) : NaN;
+  const notAfter = /^(0|[1-9][0-9]*)$/.test(fields["not-after"]) ? Number(fields["not-after"]) : NaN;
+  if (!PURPOSES.includes(purpose) || !KID.test(fields.kid) || !KID.test(fields["root-kid"]) || !isSafeNonNegativeInteger(notBefore) || !isSafeNonNegativeInteger(notAfter)) {
+    return null;
+  }
+  return {
+    claims: {
+      purpose,
+      kid: fields.kid,
+      publicKey: fields["public-key"],
+      notBefore,
+      notAfter,
+      rootKid: fields["root-kid"]
+    },
+    text,
+    signature: parts[1]
+  };
+}
+async function verifyPlatformCertificate(input) {
+  const codes = REQUEST_SIGNING_V2_ERROR_CODES;
+  const parsed = parsePlatformCertificate(input.certificate);
+  if (parsed === null)
+    return { ok: false, code: codes.certificateInvalid };
+  const root = input.roots.find((r) => r.kid === parsed.claims.rootKid);
+  if (root === void 0)
+    return { ok: false, code: codes.unknownPlatformRoot };
+  if (!await ed25519Verify(root.publicKey, parsed.signature, parsed.text)) {
+    return { ok: false, code: codes.certificateInvalid };
+  }
+  if (parsed.claims.purpose !== input.purpose) {
+    return { ok: false, code: codes.certificateInvalid };
+  }
+  if (await importRawEd25519PublicKey(parsed.claims.publicKey) === null) {
+    return { ok: false, code: codes.certificateInvalid };
+  }
+  const { notBefore, notAfter } = parsed.claims;
+  const skew = REQUEST_SIGNING_V2_CLOCK_SKEW_SECONDS;
+  if (notAfter <= notBefore || notAfter - notBefore > PLATFORM_CERTIFICATE_MAX_LIFETIME_SECONDS || input.now < notBefore - skew || input.now > notAfter + skew) {
+    return { ok: false, code: codes.certificateExpired };
+  }
+  return { ok: true, claims: parsed.claims };
+}
+function canonicalizeKeyIds(keyIds) {
+  if (keyIds.length === 0 || keyIds.length > REQUEST_SIGNING_V2_MAX_KEY_IDS) {
+    throw new Error(`keyIds must list 1 to ${REQUEST_SIGNING_V2_MAX_KEY_IDS} key ids`);
+  }
+  const sorted = [...keyIds].sort();
+  for (let i = 0; i < sorted.length; i += 1) {
+    if (!HEX_64.test(sorted[i]))
+      throw new Error("malformed key id");
+    if (i > 0 && sorted[i] === sorted[i - 1])
+      throw new Error("duplicate key id");
+  }
+  return sorted.join(",");
+}
+function parseKeyIdsHeader(value) {
+  const ids = value.split(",");
+  try {
+    return canonicalizeKeyIds(ids) === value ? ids : null;
+  } catch {
+    return null;
+  }
+}
+var WEBHOOK_SIGNING_FIELDS_V2 = [
+  "fs-webhook",
+  "webhook-id",
+  "timestamp",
+  "business-id",
+  "environment-id",
+  "event-type",
+  "body-hash",
+  "key-ids",
+  "certificate-kid"
+];
+function buildWebhookSigningStringV2(input) {
+  if (!isSafeNonNegativeInteger(input.timestamp)) {
+    throw new Error("timestamp must be a non-negative integer");
+  }
+  if (!HEX_64.test(input.bodyHash))
+    throw new Error("malformed bodyHash");
+  if (!KID.test(input.certificateKid))
+    throw new Error("malformed certificateKid");
+  return serializeLines(WEBHOOK_SIGNING_FIELDS_V2, {
+    "fs-webhook": "2",
+    "webhook-id": input.webhookId,
+    timestamp: String(input.timestamp),
+    "business-id": input.businessId,
+    "environment-id": input.environmentId,
+    "event-type": input.eventType,
+    "body-hash": input.bodyHash,
+    "key-ids": canonicalizeKeyIds(input.keyIds),
+    "certificate-kid": input.certificateKid
+  });
+}
+async function verifyWebhookV2(input) {
+  const codes = REQUEST_SIGNING_V2_ERROR_CODES;
+  const certificate = await verifyPlatformCertificate({
+    certificate: input.certificate,
+    roots: input.roots,
+    purpose: "webhook",
+    now: input.now
+  });
+  if (!certificate.ok)
+    return certificate;
+  if (input.signed.certificateKid !== certificate.claims.kid) {
+    return { ok: false, code: codes.badSignature };
+  }
+  let canonical;
+  try {
+    canonical = buildWebhookSigningStringV2(input.signed);
+  } catch {
+    return { ok: false, code: codes.badSignature };
+  }
+  if (!await ed25519Verify(certificate.claims.publicKey, input.signature, canonical)) {
+    return { ok: false, code: codes.badSignature };
+  }
+  const age = input.now - input.signed.timestamp;
+  if (age > REQUEST_SIGNING_V2_WINDOW_SECONDS + REQUEST_SIGNING_V2_CLOCK_SKEW_SECONDS || age < -REQUEST_SIGNING_V2_CLOCK_SKEW_SECONDS) {
+    return { ok: false, code: codes.expiredSignature };
+  }
+  if (input.recomputedBodyHash !== input.signed.bodyHash) {
+    return { ok: false, code: codes.bodyHashMismatch };
+  }
+  if (!input.signed.keyIds.includes(input.ownKeyId)) {
+    return { ok: false, code: codes.keyNotAuthorized };
+  }
+  return { ok: true, signed: input.signed };
+}
+var PLATFORM_ROOT_KEYS = Object.freeze({
+  stage: Object.freeze([
+    {
+      kid: "fs-root-stage-2026-12",
+      publicKey: "qygQSHAWRw1lxvX8oRPrCieBG4keLYDli3yX2kHaJwY"
+    },
+    {
+      kid: "fs-root-stage-2027-06b",
+      publicKey: "kUuGifxUkUHkIFQsAP1vAnw8MtAcgy6yCgFjLL4lOB4"
+    }
+  ]),
+  production: Object.freeze([
+    {
+      kid: "fs-root-prod-2026-12",
+      publicKey: "T6ndL57lFfeElh6oKqyO2fRatuE5nCfmykE5or7S5So"
+    },
+    {
+      kid: "fs-root-prod-2027-06b",
+      publicKey: "mh5YApC2qdNFx1HVXSvJ4FeJdbYxWimBVU_jiNlE9H8"
+    }
+  ])
+});
+
+// src/runtime-signing.ts
+var hashBody2 = hashBody;
+var PINNED_PLATFORM_ROOTS = [
+  ...PLATFORM_ROOT_KEYS.stage,
+  ...PLATFORM_ROOT_KEYS.production
+];
+var secretKeyId2 = secretKeyId;
+var parseKeyIdsHeader2 = parseKeyIdsHeader;
+async function checkWebhookV2(input) {
+  const result = await verifyWebhookV2(input);
+  if (result.ok) return { ok: true };
+  return { ok: false, code: result.code };
+}
+
 // src/webhooks/index.ts
-function verifyWebhook2(input) {
-  return verifyWebhook(input);
+async function verifyWebhook(input) {
+  try {
+    return await verifyWebhookFor(
+      input,
+      await secretKeyId2(input.secretKey),
+      input.roots ?? PINNED_PLATFORM_ROOTS
+    );
+  } catch {
+    return refusal(WebhookVerificationReason.NO_MATCHING_SIGNATURE, "error");
+  }
+}
+function refusal(reason, detail) {
+  return { ok: false, reason, detail };
+}
+function headerOf(headers, name) {
+  if (headers instanceof Headers) return headers.get(name) ?? void 0;
+  const wanted = name.toLowerCase();
+  for (const [key, value] of Object.entries(headers)) {
+    if (key.toLowerCase() !== wanted) continue;
+    if (Array.isArray(value)) return value[0];
+    return value;
+  }
+  return void 0;
+}
+var V2_WEBHOOK_REASONS = {
+  expired_signature: WebhookVerificationReason.TIMESTAMP_OUT_OF_TOLERANCE
+};
+async function verifyWebhookFor(input, ownKeyId, roots) {
+  const h = WEBHOOK_SIGNING_HEADER_NAMES;
+  const signature = headerOf(input.headers, h.signature);
+  const certificate = headerOf(input.headers, h.certificate);
+  const id = headerOf(input.headers, h.webhookId);
+  const timestampRaw = headerOf(input.headers, h.timestamp);
+  const keyIdsRaw = headerOf(input.headers, h.keyIds);
+  if (!signature || !certificate || !id || !timestampRaw || !keyIdsRaw) {
+    return refusal(
+      WebhookVerificationReason.MISSING_HEADERS,
+      WebhookVerificationReason.MISSING_HEADERS
+    );
+  }
+  if (!/^\d{1,12}$/.test(timestampRaw)) {
+    return refusal(WebhookVerificationReason.INVALID_TIMESTAMP, "timestamp");
+  }
+  const keyIds = parseKeyIdsHeader2(keyIdsRaw);
+  if (!keyIds) {
+    return refusal(WebhookVerificationReason.MISSING_HEADERS, "key_ids");
+  }
+  const claims = envelopeClaims(input.body);
+  if (!claims) {
+    return refusal(
+      WebhookVerificationReason.NO_MATCHING_SIGNATURE,
+      "malformed_body"
+    );
+  }
+  let bytes = input.body;
+  if (typeof bytes === "string") bytes = new TextEncoder().encode(bytes);
+  const bodyHash = await hashBody2(bytes);
+  const timestamp = Number(timestampRaw);
+  const result = await checkWebhookV2({
+    signed: {
+      webhookId: id,
+      timestamp,
+      businessId: claims.businessId,
+      environmentId: claims.environmentId ?? "",
+      eventType: claims.type,
+      bodyHash,
+      keyIds,
+      certificateKid: certificateKidOf(certificate)
+    },
+    signature,
+    certificate,
+    recomputedBodyHash: bodyHash,
+    ownKeyId,
+    roots,
+    now: Math.floor((input.now ?? Date.now)() / 1e3)
+  });
+  if (!result.ok) {
+    return refusal(
+      V2_WEBHOOK_REASONS[result.code] ?? WebhookVerificationReason.NO_MATCHING_SIGNATURE,
+      result.code
+    );
+  }
+  return { ok: true, id, timestamp, ...claims };
+}
+function envelopeClaims(body) {
+  let parsed;
+  try {
+    parsed = JSON.parse(bodyText(body));
+  } catch {
+    return null;
+  }
+  if (parsed === null || typeof parsed !== "object") return null;
+  const event = parsed;
+  const environmentId = event.environmentId ?? null;
+  if (typeof event.businessId !== "string" || typeof event.type !== "string" || environmentId !== null && typeof environmentId !== "string") {
+    return null;
+  }
+  return { businessId: event.businessId, environmentId, type: event.type };
+}
+function certificateKidOf(certificate) {
+  try {
+    const text = Buffer.from(
+      certificate.split(".")[0] ?? "",
+      "base64url"
+    ).toString("utf8");
+    return /^kid:(.*)$/m.exec(text)?.[1] ?? "";
+  } catch {
+    return "";
+  }
 }
 var EVENT_TYPES = new Set(
   Object.values(WebhookEventType)
@@ -487,23 +857,16 @@ function readRawBody(req) {
   return null;
 }
 function createWebhookHandler(options) {
-  const secrets = [];
-  if (options.secret) secrets.push(options.secret);
-  secrets.push(...options.secrets ?? []);
-  if (secrets.length === 0) {
+  const secretKey = options.secretKey;
+  if (typeof secretKey !== "string" || !Object.values(SECRET_KEY_PREFIXES).some(
+    (prefix) => secretKey.startsWith(prefix) && secretKey.length > prefix.length
+  )) {
     throw invalidConfiguration(
-      "createWebhookHandler: pass `secret` (or `secrets`) \u2014 the endpoint's fswh_ signing secret"
+      "createWebhookHandler: pass `secretKey`, this backend's FS_SECRET_KEY"
     );
   }
-  for (const secret of secrets) {
-    try {
-      webhookSecretKeyBytes(secret);
-    } catch {
-      throw invalidConfiguration(
-        "createWebhookHandler: a configured signing secret is empty or malformed \u2014 expected a non-empty fswh_ secret"
-      );
-    }
-  }
+  const keyId = secretKeyId2(secretKey);
+  const roots = options.roots ?? PINNED_PLATFORM_ROOTS;
   const now = options.now ?? (() => Date.now());
   const store = options.nonceStore;
   const maxBodyBytes = options.maxBodyBytes ?? WEBHOOK_MAX_BODY_BYTES;
@@ -528,14 +891,14 @@ function createWebhookHandler(options) {
       notifyRejected(rejection);
       return { status: 413, kind: WEBHOOK_REJECTED, rejection };
     }
-    const verified = verifyWebhook({
-      body: input.body,
-      headers: input.headers,
-      secrets,
-      now
-    });
+    const verified = await verifyWebhookFor(
+      { body: input.body, headers: input.headers, now },
+      await keyId,
+      roots
+    );
     if (!verified.ok) {
       const rejection = { reason: verified.reason };
+      if (verified.detail) rejection.detail = verified.detail;
       notifyRejected(rejection);
       let status = 401;
       if (verified.reason === WebhookVerificationReason.MISSING_HEADERS) {
@@ -832,13 +1195,11 @@ export {
   ErrorCode,
   WEBHOOK_EVENT_HEADER,
   WEBHOOK_EVENT_NAMES,
-  WEBHOOK_ID_HEADER2 as WEBHOOK_ID_HEADER,
+  WEBHOOK_ID_HEADER,
   WEBHOOK_MAX_BODY_BYTES,
   WEBHOOK_REJECTED,
-  WEBHOOK_SECRET_PREFIX2 as WEBHOOK_SECRET_PREFIX,
-  WEBHOOK_SIGNATURE_HEADER2 as WEBHOOK_SIGNATURE_HEADER,
-  WEBHOOK_TIMESTAMP_HEADER2 as WEBHOOK_TIMESTAMP_HEADER,
-  WEBHOOK_TIMESTAMP_TOLERANCE_SECONDS2 as WEBHOOK_TIMESTAMP_TOLERANCE_SECONDS,
+  WEBHOOK_SIGNATURE_HEADER,
+  WEBHOOK_TIMESTAMP_HEADER,
   WebhookClaimState,
   WebhookEventType,
   WebhookOutcome,
@@ -847,5 +1208,5 @@ export {
   createWebhookHandler,
   isWebhookEventType,
   readBoundedRequestBody,
-  verifyWebhook2 as verifyWebhook
+  verifyWebhook
 };

@@ -1,7 +1,7 @@
 import { FartherShore, type FartherShoreInitOptions } from "./core/runtime.js";
 import { createExpressHandler, type ExpressMiddleware, type MiddlewareOptions } from "./adapters/express.js";
 import { type PermissionCarrier } from "./core/permissions.js";
-export { CredentialKind, EnvironmentKind, ErrorCode, MemberVia, ReplayMode, SECRET_KEY_ENV, SubjectKind, Transport, WEBHOOK_PATH, WebhookClaimState, WebhookEventType, WebhookOutcome, WebhookVerificationReason, statusForCode, type HttpErrorCode, type NonHttpErrorCode, } from "./core/vocabulary.js";
+export { BACKEND_ENV, CredentialKind, ENVIRONMENT_ENV, EnvironmentKind, ErrorCode, MemberVia, ReplayMode, SECRET_KEY_ENV, SubjectKind, Transport, WEBHOOK_PATH, WebhookClaimState, WebhookEventType, WebhookOutcome, WebhookVerificationReason, statusForCode, type HttpErrorCode, type NonHttpErrorCode, } from "./core/vocabulary.js";
 export type { Logger } from "./core/logger.js";
 export type { MeterStreamFn, StreamMeter } from "./core/stream-meter.js";
 export { FartherShore } from "./core/runtime.js";
@@ -16,7 +16,6 @@ export { decodeContextClaims, principalFromContextClaims, } from "./core/verifyC
 export type { FartherShoreSignedContext, ConsumerPrincipal, } from "./core/verifyContext.js";
 export { requireMember, requirePrincipal, requireService, credentialKind, isPortalSession, type MemberSubject, type RequirePrincipalOptions, type ServiceSubject, type PrincipalCarrier, } from "./core/subject.js";
 export { hasPermission, requirePermission, permissionSatisfies, routePermission, READ_METHODS, type PermissionCarrier, } from "./core/permissions.js";
-export { JwksClient, type Jwk, type JwksClientOptions } from "./core/jwks.js";
 export { NonceCache, type NonceCacheOptions, type NonceStore, } from "./core/nonceCache.js";
 export { type ReplayProtectionDiagnostic } from "./core/replay-protection.js";
 export { BootstrapClient, type BootstrapClientOptions, } from "./core/bootstrap.js";
@@ -25,9 +24,9 @@ export { ShutdownManager, type ShutdownHook } from "./core/shutdown.js";
 export { CloudflaredSupervisor, nodeSpawn, REDACTED_TOKEN, type SpawnFn, type SpawnedTunnelProcess, type CloudflaredSupervisorOptions, type TunnelState, type TunnelStatus, } from "./core/tunnel.js";
 export type { FartherShoreTunnelOptions } from "./core/runtime.js";
 export { createExpressMiddleware, createExpressHandler, type ExpressMiddleware, type ExpressRequestLike, type ExpressResponseLike, type ExpressNext, type HandlerOptions, type MiddlewareOptions, type VerifiedExpressHandler, type VerifiedPrincipalContext, } from "./adapters/express.js";
-export { SECRET_KEY_PREFIXES, SECRET_KEY_OPERATIONS, RUNTIME_HEADER_NAMES, RUNTIME_CLOCK_SKEW_SECONDS, RUNTIME_REPLAY_WINDOW_SECONDS, EMPTY_BODY_SHA256, STREAMING_EXEMPT_BODY_HASH, MAX_BODY_BYTES, type RuntimeErrorCode, type SecretKeyOperation, type SecretKeyKind, type CanonicalSigningInput, type RuntimeEnvironmentLabel, type RuntimeRequestEnvironment, type RuntimeBootstrapResponse, type RuntimeEnvironmentAccepts, type RuntimeHealthReport, type TransportMode, RUNTIME_ERROR_CODE_TO_ERROR_CODE, runtimeErrorToErrorCode, type LimitDescriptor, type RuntimeMappedErrorCode, } from "./runtime-types.js";
+export { SECRET_KEY_PREFIXES, SECRET_KEY_OPERATIONS, RUNTIME_HEADER_NAMES, REQUEST_SIGNING_HEADER_NAMES, WEBHOOK_SIGNING_HEADER_NAMES, SIGNATURE_WINDOW_SECONDS, SIGNATURE_CLOCK_SKEW_SECONDS, EMPTY_BODY_SHA256, STREAMING_EXEMPT_BODY_HASH, MAX_BODY_BYTES, type RuntimeErrorCode, type SecretKeyOperation, type SecretKeyKind, type CanonicalSigningInput, type PlatformRootKey, type WebhookSigningInputV2, type RuntimeEnvironmentLabel, type RuntimeRequestEnvironment, type RuntimeBootstrapResponse, type RuntimeEnvironmentAccepts, type RuntimeHealthReport, type TransportMode, RUNTIME_ERROR_CODE_TO_ERROR_CODE, runtimeErrorToErrorCode, type LimitDescriptor, type RuntimeMappedErrorCode, } from "./runtime-types.js";
 export { RUNTIME_ERROR_CODES } from "./generated/runtime-contract.js";
-export { hashBody, buildCanonicalSigningString, canonicalizeQuery, signCanonicalString, verifyCanonicalSignature, secretKeyKind, } from "./runtime-signing.js";
+export { hashBody, canonicalizeQuery, secretKeyKind, secretKeyId, PINNED_PLATFORM_ROOTS, } from "./runtime-signing.js";
 export { computeMeteringHeaders, MeteringError, METERING_PAYLOAD_HEADER, METERING_SIGNATURE_HEADER, METERING_TOKEN_HEADER, type MeteringErrorCode, type MeteringHeaders, type ComputeMeteringOptions, type ResponseMeteringUsagePayload, } from "./response-metering.js";
 /**
  * The conceptual public entrypoint. `fartherShore.initFromEnv()` mirrors the
@@ -119,8 +118,8 @@ export declare const fartherShore: {
  *   helpers attached.
  * @throws {FartherShoreError} `missing_token` when no secret key is set, or
  *   `invalid_token` when it does not start with `fsrt_live_` or `fsrt_test_`.
- * @throws {FartherShoreError} `invalid_configuration` when the removed
- *   `verification` option is passed or `environments` is empty.
+ * @throws {FartherShoreError} `invalid_configuration` when a removed option
+ *   (`verification`, plural `environments`) or invalid target is passed.
  *
  * @example Framework-neutral handler
  * ```ts

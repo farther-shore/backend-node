@@ -28,10 +28,10 @@ export type FartherShoreDevInstance = FartherShore & {
 export type CreateDevRuntimeOptions = {
     environments?: import("../runtime-types.js").RuntimeEnvironmentLabel[];
     /**
-     * Limits the runtime to some environments, as the `environments` option of
+     * Limits the runtime to one exact environment, as the `environment` option of
      * `initFromEnv()` does.
      */
-    environmentSelectors?: readonly import("../core/environment-selectors.js").EnvironmentSelector[];
+    environmentSelector?: import("../core/environment-selectors.js").EnvironmentSelector;
     /**
      * `simulated`, the only mode: every request is verified and must come from
      * a signed persona. There is no unsigned mode.
@@ -135,8 +135,8 @@ export type DevRuntime = {
 export declare function createDevRuntime(options: CreateDevRuntimeOptions): DevRuntime;
 /** Options for {@link createLocalDevRuntime}. Every field is optional. */
 export type LocalDevRuntimeOptions = {
-    /** Limits the runtime to some environments, as `initFromEnv()` does. */
-    environments?: readonly import("../core/environment-selectors.js").EnvironmentSelector[];
+    /** Limits the runtime to one exact environment, as `initFromEnv()` does. */
+    environment?: string | import("../core/environment-selectors.js").EnvironmentSelector;
     /**
      * Where each completed request's trace is appended as one JSON line.
      * @default ".farthershore/dev-trace.jsonl"

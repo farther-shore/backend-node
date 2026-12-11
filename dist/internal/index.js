@@ -751,7 +751,7 @@ var PostStreamUsageClient = class {
         try {
           response = await fetchWithDeadline(
             this.fetchImpl,
-            this.endpoint,
+            input.reportUrl || this.endpoint,
             {
               method: "POST",
               headers: {

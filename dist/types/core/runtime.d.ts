@@ -35,7 +35,7 @@ export type FartherShoreTunnelOptions = {
 export type FartherShoreInitOptions = {
     /** Secret key to use instead of the `FS_SECRET_KEY` environment variable. */
     secretKey?: string;
-    /** Webhook event handlers; signing secrets default to those fetched with the key. */
+    /** Webhook event handlers; deliveries verify with the secret key. */
     webhooks?: RuntimeWebhookOptions;
     /**
      * Platform API base URL. Defaults to the `FS_CORE_URL` environment variable,
@@ -60,19 +60,21 @@ export type FartherShoreInitOptions = {
     /** An identifier for this replica, sent with startup and health reports. */
     instanceId?: string;
     /**
-     * Limits this runtime to some environments. Pass one or more of
-     * `environment.production()`, `environment.preview(name)` and
-     * `environment.allPreviews()`. A request or webhook for any other
-     * environment is refused with `environment_mismatch`.
-     *
-     * Without it the runtime serves every environment its secret key serves.
-     * The option only narrows that: it never lets through an environment the
-     * key does not serve. An empty list throws when the runtime is created.
+     * The single backend this process serves (slug or id). Defaults to
+     * `FS_BACKEND` when set. Must be paired with `environment` (or
+     * `FS_ENVIRONMENT`) so bootstrap binds one exact deployment target.
      */
-    environments?: readonly EnvironmentSelector[];
+    backend?: string;
+    /**
+     * The single environment this process serves: `"production"`, a preview slug
+     * or id (e.g. `"pr-42"`), `environment.production()`, or
+     * `environment.preview(name)`. Defaults to `FS_ENVIRONMENT` when set.
+     * Wildcards and arrays are rejected.
+     */
+    environment?: string | EnvironmentSelector;
     /**
      * Optional shared store for replay protection across replicas. By default
-     * each process remembers request ids in memory, and the signature's ~305 s
+     * each process remembers request ids in memory, and the signature's ~65 s
      * time window bounds replay everywhere. Inject a shared atomic store (Redis,
      * Memcached, or similar) implementing {@link NonceStore} to enforce
      * one-time use across every replica. `checkAndRemember` may be async and
@@ -99,7 +101,7 @@ export type VerifyRequestHostOptions = {
 };
 export declare const SDK_VERSION: string;
 /**
- * The runtime instance. Lazily bootstraps; holds the JWKS client, nonce cache,
+ * The runtime instance. Lazily bootstraps; holds the nonce cache,
  * metering buffer, and shutdown hooks.
  */
 export declare class FartherShore {
@@ -110,22 +112,33 @@ export declare class FartherShore {
     private readonly fetchImpl;
     private readonly meteringEnabledOverride;
     private readonly secretKey;
+    private readonly trustedRoots;
     private readonly coreUrl;
     private readonly instanceId?;
-    private readonly environmentSelectors?;
+    private readonly backendTarget?;
+    private readonly environmentSelector?;
+    private readonly hasExplicitTarget;
     private readonly tunnelOptions;
     private readonly nonceCache;
     private readonly replayProtectionDiagnostic;
     private readonly shutdownManager;
     /** Bounds the on-demand bootstrap refreshes an unknown route id can trigger. */
     private readonly routeRefreshLimiter;
-    private jwks;
+    private keyId;
     private postStreamUsageClient;
     private tunnel;
     private bootstrapped;
+    private pinnedIdentity;
     constructor(options?: FartherShoreInitOptions);
     /** Load the backend configuration and prepare request verification and metering. */
     ensureBootstrapped(): Promise<RuntimeBootstrapResponse>;
+    private refreshPinnedBootstrap;
+    /**
+     * Pin this process's immutable deployment identity on first bootstrap and
+     * reject any refresh that attempts to change business, backend, environment,
+     * or epoch (e.g. an environment deleted and recreated with the same slug).
+     */
+    private pinOrVerifyIdentity;
     /**
      * Call once before listening for requests to compare the routes your Express
      * app serves with the routes you declared. It confirms pending routes that

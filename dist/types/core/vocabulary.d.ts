@@ -220,12 +220,24 @@ export declare const WebhookEventType: {
 /** One of the {@link WebhookEventType} values. @category Webhooks */
 export type WebhookEventType = (typeof WebhookEventType)[keyof typeof WebhookEventType];
 /**
- * The one environment variable the SDK reads: the secret key, and only when
- * none is passed in code.
+ * The environment variable carrying the secret key when none is passed in code.
  *
  * @category Server
  */
 export declare const SECRET_KEY_ENV = "FS_SECRET_KEY";
+/**
+ * The environment variable naming the single backend this process serves.
+ *
+ * @category Server
+ */
+export declare const BACKEND_ENV = "FS_BACKEND";
+/**
+ * The environment variable naming the single environment this process serves
+ * (e.g. `"production"` or `"pr-42"`).
+ *
+ * @category Server
+ */
+export declare const ENVIRONMENT_ENV = "FS_ENVIRONMENT";
 /**
  * The path of the built-in webhook receiver. The Express middleware answers
  * platform webhook deliveries here before your routes run.

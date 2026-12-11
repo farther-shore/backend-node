@@ -3,6 +3,11 @@ export type ReportUsageInput = {
     requestId: string;
     subscriptionId: string;
     meters: Record<string, number>;
+    /**
+     * Where to deliver: the report URL the gateway signed into the request.
+     * Defaults to the configured metering endpoint.
+     */
+    reportUrl?: string;
     /** What the request consumed of the business usage unit (decimal strings). */
     unitsConsumed?: Record<string, string>;
     measureContext?: Record<string, unknown>;

@@ -1,9 +1,8 @@
-import { type RuntimeEnvironmentAccepts, type RuntimeEnvironmentLabel, type RuntimeRequestEnvironment } from "../runtime-types.js";
+import { type PlatformRootKey, type RuntimeEnvironmentAccepts, type RuntimeEnvironmentLabel, type RuntimeRequestEnvironment } from "../runtime-types.js";
 import { type MeterStreamFn } from "./stream-meter.js";
 import { type EnvironmentSelector } from "./environment-selectors.js";
 import { type ReportFn } from "./report.js";
 import { type ConsumerPrincipal, type FartherShoreSignedContext } from "./verifyContext.js";
-import type { JwksClient } from "./jwks.js";
 import type { NonceStore } from "./nonceCache.js";
 /** Per-request input. `headers` keys are matched case-insensitively. */
 export type VerifyRequestInput = {
@@ -44,6 +43,10 @@ export type FartherShoreRequestContext = {
     policyVersion: string;
     timestamp: number;
     bodyHash: string;
+    /** The environment version the gateway served this request under. */
+    environmentEpoch: number;
+    /** Where post-stream usage for this request is reported (signed by the gateway). */
+    reportUrl: string;
     /** Filled by the host bootstrap layer (tenant/customer), not by verify. */
     tenantId?: string;
     customerId?: string;
@@ -109,62 +112,53 @@ export type FartherShoreContext = FartherShoreRequestContext;
 export type VerifyRequestDeps = {
     /** Environment labels from this key's authenticated bootstrap response. */
     environments: readonly RuntimeEnvironmentLabel[];
-    /** Fetches and caches the gateway's public signing keys. */
-    jwks: JwksClient;
+    /**
+     * This process's key id: `secretKeyId(FS_SECRET_KEY)`, the SHA-256 of the
+     * secret. A request is accepted only when the gateway signed it for this key.
+     */
+    keyId: string;
+    /**
+     * Platform roots to trust. Defaults to the roots pinned in this SDK release.
+     * Only test and local-development helpers pass their own.
+     */
+    roots?: readonly PlatformRootKey[];
     /** Remembers accepted request ids so a replayed request is rejected. */
     nonceCache: NonceStore;
     /** Expected business id (from bootstrap). When set, must match the signed claim. */
     businessId?: string;
-    /** Expected backend id (from bootstrap). When set, must match — unless
-     *  `backendIds` is provided, which supersedes it with a membership check. */
+    /** Expected singleton backend id (from bootstrap). When set, must match the signed claim exactly. */
     backendId?: string;
     /**
-     * Every backend id this deployment may serve (from bootstrap), across all of
-     * the business's environments. When provided, the signed backend id must be a
-     * MEMBER of this set — superseding the single-id equality check above.
-     *
-     * A process holds exactly one `FS_SECRET_KEY`, so pinning to one backend id
-     * forced a separate deployment per environment: serving a preview env meant
-     * repointing (and breaking) production. A business-scoped token serves them
-     * all from one deployment. Still fail-closed, still bound to this business —
-     * just no longer bound to a single environment.
+     * Expected exact environment id (`null` for production, or one preview id).
+     * When set, the signed environment header must equal it exactly — never
+     * widened on refresh.
      */
-    backendIds?: ReadonlySet<string>;
+    expectedEnvironmentId?: string | null;
+    /**
+     * Expected exact environment epoch. When set, the signed
+     * `x-fs-environment-epoch` must equal it — rejecting recreated environments
+     * with the same name.
+     */
+    expectedEnvironmentEpoch?: number;
     /**
      * The signed request environments this key may serve (from bootstrap's
-     * `environment.accepts`). One shared deployment serves several environments
-     * under ONE backend id, so {@link backendIds} cannot tell a production
-     * request from a preview one; this can. When set and narrower than every
-     * environment, a request whose signed environment header names an environment
-     * outside it is rejected
-     * with `environment_mismatch`. A pure check of this request against this
-     * value: no state is kept between requests.
+     * `environment.accepts`). When set and narrower than every environment, a
+     * request whose signed environment header names an environment outside it is
+     * rejected with `environment_mismatch`.
      */
     environmentAccepts?: RuntimeEnvironmentAccepts;
     /**
-     * Environments this runtime was limited to with the `environments` init
-     * option. Undefined means no limit. It narrows `environmentAccepts`; it
-     * never widens it.
+     * The single environment this runtime was limited to with the `environment`
+     * init option. Undefined means no client-side narrowing. It narrows
+     * `environmentAccepts`; it never widens it.
      */
-    environmentSelectors?: readonly EnvironmentSelector[];
+    environmentSelector?: EnvironmentSelector;
     /**
      * Set of route ids this backend serves (from bootstrap). When provided AND
      * the signed route-id is non-empty, the signed route must be a member —
      * otherwise `route_unknown` (403), after one forced {@link refreshRouteSet}.
      */
     knownRouteIds?: ReadonlySet<string>;
-    /**
-     * Extra seconds past the replay window that are reported as `clock_skew`
-     * rather than `expired_signature`. Both are rejected.
-     * @default 5
-     */
-    clockSkewSeconds?: number;
-    /**
-     * How far, in seconds, a request's signed timestamp may be from now (in
-     * either direction) before it is rejected.
-     * @default 300
-     */
-    replayWindowSeconds?: number;
     /** Injectable clock (seconds since epoch). */
     nowSeconds?: () => number;
     /**
@@ -195,11 +189,10 @@ export type VerifyRequestDeps = {
 };
 /**
  * Forces one bootstrap refresh and reports the fresh route set + policy version.
- * `null` means "could not refresh" — never "no routes".
+ * `null` means "could not refresh" — never "no routes". Refresh may update
+ * routes for the pinned instance but never widens its backend identity.
  */
 export type RouteSetRefresher = () => Promise<{
-    /** Every backend id the key may serve after the refresh (see {@link VerifyRequestDeps.backendIds}). */
-    backendIds?: ReadonlySet<string>;
     environments?: readonly RuntimeEnvironmentLabel[];
     knownRouteIds: ReadonlySet<string>;
     policyVersion?: string;
@@ -225,13 +218,13 @@ export type RouteRefreshGate = {
  *
  * @param input The request to verify. Pass the raw body bytes, never a
  *   re-serialized JSON body.
- * @param deps Key fetching, replay protection, and the ids to bind the
- *   request to.
+ * @param deps This secret key's id, replay protection, and the ids to bind
+ *   the request to.
  * @returns The verified request context, including `principal` and
  *   `permissions` when the request carried a caller.
  * @throws {FartherShoreError} When verification fails. The `code` says why,
  *   for example `missing_signature`, `malformed_signature`, `bad_signature`,
- *   `unknown_key_id`, `jwks_unavailable`, `clock_skew`, `expired_signature`,
+ *   `unknown_key_id`, `expired_signature`,
  *   `body_hash_mismatch`, `replayed_nonce`, `route_mismatch`, `route_unknown`,
  *   `environment_mismatch`, `environment_unknown`,
  *   or `context_unverified` (all `401` except `route_unknown`, which is
@@ -241,20 +234,19 @@ export type RouteRefreshGate = {
  * ```ts
  * import {
  *   initFromEnv,
- *   JwksClient,
  *   NonceCache,
+ *   secretKeyId,
  *   verifyRequest,
  * } from "@farthershore/backend";
  *
- * // Reads FS_SECRET_KEY; the key's bootstrap names its JWKS and restrictions.
+ * // Reads FS_SECRET_KEY; the key's bootstrap names its restrictions.
  * const fs = initFromEnv();
  * const nonceCache = new NonceCache();
- * let jwks: JwksClient | undefined;
+ * const keyId = secretKeyId(process.env.FS_SECRET_KEY ?? "");
  *
  * export async function POST(request: Request): Promise<Response> {
- *   const url = new URL(request.url);
  *   const bootstrap = await fs.ensureBootstrapped();
- *   jwks ??= new JwksClient({ jwksUrl: bootstrap.verification.jwksUrl });
+ *   const url = new URL(request.url);
  *   const ctx = await verifyRequest(
  *     {
  *       method: request.method,
@@ -264,12 +256,12 @@ export type RouteRefreshGate = {
  *       body: new Uint8Array(await request.arrayBuffer()),
  *     },
  *     {
- *       jwks,
+ *       keyId: await keyId,
  *       nonceCache,
  *       // Bind every restriction the key's bootstrap carries, as
  *       // `fs.verifyRequest()` does; an omitted one is not checked.
  *       businessId: bootstrap.business.id,
- *       backendIds: new Set(bootstrap.backendIds),
+ *       backendId: bootstrap.backend.id,
  *       knownRouteIds: new Set(bootstrap.routes.map((route) => route.id)),
  *       environmentAccepts: bootstrap.environment.accepts ?? {
  *         production: false,

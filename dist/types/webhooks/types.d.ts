@@ -1,4 +1,4 @@
-import { type RuntimeRequestEnvironment } from "../runtime-types.js";
+import { type PlatformRootKey, type RuntimeRequestEnvironment } from "../runtime-types.js";
 import { WebhookEventType, type WebhookVerificationReason } from "../core/vocabulary.js";
 /**
  * Event names a webhook endpoint can subscribe to (the platform events
@@ -160,22 +160,24 @@ export type WebhookEnvelope<T extends WebhookEventType = WebhookEventType> = T e
     environment: RuntimeRequestEnvironment;
     data: WebhookEventData[T];
 } : never;
-/** Header names on the wire (Standard Webhooks + our convenience header). */
-export declare const WEBHOOK_ID_HEADER: "webhook-id";
-export declare const WEBHOOK_TIMESTAMP_HEADER: "webhook-timestamp";
-export declare const WEBHOOK_SIGNATURE_HEADER: "webhook-signature";
+/** Header names on the wire (v2 signature + our convenience header). */
+export declare const WEBHOOK_ID_HEADER: "x-fs-webhook-id";
+export declare const WEBHOOK_TIMESTAMP_HEADER: "x-fs-webhook-timestamp";
+export declare const WEBHOOK_SIGNATURE_HEADER: "x-fs-webhook-signature";
 export declare const WEBHOOK_EVENT_HEADER: "x-fs-webhook-event";
-/** Accept deliveries within ±this many seconds of the receiver's clock. */
-export declare const WEBHOOK_TIMESTAMP_TOLERANCE_SECONDS = 300;
-/** Prefix every platform-minted signing secret carries. */
-export declare const WEBHOOK_SECRET_PREFIX = "fswh_";
 export type WebhookVerifyResult = {
     ok: true;
     id: string;
     timestamp: number;
+    businessId: string;
+    /** `null` = production. */
+    environmentId: string | null;
+    type: string;
 } | {
     ok: false;
     reason: WebhookVerificationReason;
+    /** The precise refusal, such as `key_not_authorized`. */
+    detail?: string;
 };
 export interface VerifyWebhookInput {
     /** Raw request body, exactly as received. */
@@ -183,13 +185,12 @@ export interface VerifyWebhookInput {
     /** Request headers (any case). */
     headers: Record<string, string | string[] | undefined> | Headers;
     /**
-     * Accepted signing secrets. Pass `[current, previous]` while you roll a
-     * rotated secret on your side. A readable old secret is dual-signed for 24 h;
-     * repairing an unreadable secret activates the replacement immediately.
+     * This backend's secret key (`FS_SECRET_KEY`). It is never sent or used to
+     * sign: a delivery must name its key id to be accepted.
      */
-    secrets: readonly string[];
+    secretKey: string;
     /** Override for tests; defaults to `Date.now()`. */
     now?: () => number;
-    /** Override for tests; defaults to ±300 s. */
-    toleranceSeconds?: number;
+    /** Platform roots to trust instead of the pinned ones (tests only). */
+    roots?: readonly PlatformRootKey[];
 }

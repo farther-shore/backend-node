@@ -1,19 +1,22 @@
 /**
- * Names environments for the `environments` init option. Create one with
- * `environment.production()`, `environment.preview(name)` or
- * `environment.allPreviews()`; it cannot be written as a literal.
+ * Names the single environment for the `environment` init option. Create one
+ * with `environment.production()` or `environment.preview(name)`; it cannot be
+ * written as a plain object literal.
  */
 export declare class EnvironmentSelector {
     private constructor();
 }
 /**
- * Selectors for the `environments` init option.
+ * Selectors for the singular `environment` init option.
  *
  * ```ts
  * import { environment, initFromEnv } from "@farthershore/backend";
  *
  * // Production only.
- * export const fs = initFromEnv({ environments: [environment.production()] });
+ * export const fs = initFromEnv({
+ *   backend: "api",
+ *   environment: environment.production(),
+ * });
  * ```
  */
 export declare const environment: Readonly<{
@@ -21,9 +24,7 @@ export declare const environment: Readonly<{
     production(): EnvironmentSelector;
     /**
      * One preview environment, by its slug or its id. It never selects
-     * production, whatever name is given.
+     * production or a wildcard, whatever name is given.
      */
     preview(name: string): EnvironmentSelector;
-    /** Every environment other than production. */
-    allPreviews(): EnvironmentSelector;
 }>;

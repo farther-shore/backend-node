@@ -6,6 +6,47 @@ versions may include breaking changes.
 
 ## Unreleased
 
+## [0.32.0] - Unreleased
+
+Requests and webhooks are verified with platform signatures v2 only. This
+release and the platform release that sends v2 only must ship together:
+0.31.x cannot verify a v2-only request or webhook, and 0.32.0 cannot verify
+the old signatures.
+
+### Breaking
+
+- `verifyRequest()` checks the gateway's certificate against the platform
+  roots this release pins (current and next), the signature, a 60 second
+  window with 5 seconds of clock skew, that the request names this secret
+  key's id, the body hash and the signed business, backend and environment.
+  Its deps take `keyId` (from `secretKeyId(FS_SECRET_KEY)`) instead of
+  `jwks`; `clockSkewSeconds` and `replayWindowSeconds` are gone.
+- `JwksClient`, `buildCanonicalSigningString`, `signCanonicalString`,
+  `verifyCanonicalSignature`, `RUNTIME_CLOCK_SKEW_SECONDS` and
+  `RUNTIME_REPLAY_WINDOW_SECONDS` are removed. New: `secretKeyId`,
+  `PINNED_PLATFORM_ROOTS`, `REQUEST_SIGNING_HEADER_NAMES`,
+  `WEBHOOK_SIGNING_HEADER_NAMES`, `SIGNATURE_WINDOW_SECONDS` and
+  `SIGNATURE_CLOCK_SKEW_SECONDS`.
+- Webhooks: `createWebhookHandler()` takes `secretKey` (this backend's
+  `FS_SECRET_KEY`) instead of `secret`/`secrets`, and `verifyWebhook()` is
+  async and takes `secretKey`. A delivery must name this key's id. `fswh_`
+  endpoint secrets, Standard Webhooks headers, `WEBHOOK_SECRET_PREFIX` and
+  `WEBHOOK_TIMESTAMP_TOLERANCE_SECONDS` are gone; `WEBHOOK_ID_HEADER`,
+  `WEBHOOK_TIMESTAMP_HEADER` and `WEBHOOK_SIGNATURE_HEADER` name the
+  `x-fs-webhook-*` headers. `fs.webhooks` no longer fetches signing secrets.
+- A refused signature keeps its error code; `details.reason` carries the
+  precise v2 reason (for example `key_not_authorized` or
+  `unknown_platform_root`).
+- Testing: `memoryJwks`, `unreachableJwks` and `DEV_JWKS_URL` are removed.
+  `makeSignedRequest()` signs v2 under a test root; trust it with
+  `TEST_ROOTS` and `TEST_KEY_ID`. `signWebhookForTesting()` is async and
+  takes `secretKey`; configure the handler with `roots: TEST_ROOTS`.
+
+### Changed
+
+- Late usage reported after the response goes to the report URL the
+  gateway signed into the request.
+
 ## [0.31.2] - 2026-12-06
 
 - Refresh validation code in the testing entry point. Runtime verification and reporting protocols are unchanged.

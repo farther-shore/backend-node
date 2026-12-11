@@ -1,47 +1,46 @@
-import { WEBHOOK_EVENT_HEADER, WEBHOOK_EVENT_NAMES, WEBHOOK_ID_HEADER, WEBHOOK_SECRET_PREFIX, WEBHOOK_SIGNATURE_HEADER, WEBHOOK_TIMESTAMP_HEADER, WEBHOOK_TIMESTAMP_TOLERANCE_SECONDS, type VerifyWebhookInput, type WebhookEnvelope, type WebhookEventData, type WebhookEventName, type WebhookVerifyResult } from "./types.js";
+import { WEBHOOK_EVENT_HEADER, WEBHOOK_EVENT_NAMES, WEBHOOK_ID_HEADER, WEBHOOK_SIGNATURE_HEADER, WEBHOOK_TIMESTAMP_HEADER, type VerifyWebhookInput, type WebhookEnvelope, type WebhookEventData, type WebhookEventName, type WebhookVerifyResult } from "./types.js";
 import { ErrorCode, WebhookClaimState, WebhookEventType, WebhookOutcome, WebhookVerificationReason } from "../core/vocabulary.js";
-export { ErrorCode, WEBHOOK_EVENT_HEADER, WEBHOOK_EVENT_NAMES, WEBHOOK_ID_HEADER, WEBHOOK_SECRET_PREFIX, WEBHOOK_SIGNATURE_HEADER, WEBHOOK_TIMESTAMP_HEADER, WEBHOOK_TIMESTAMP_TOLERANCE_SECONDS, WebhookClaimState, WebhookEventType, WebhookOutcome, WebhookVerificationReason, };
+import { type PlatformRootKey } from "../runtime-types.js";
+export { ErrorCode, WEBHOOK_EVENT_HEADER, WEBHOOK_EVENT_NAMES, WEBHOOK_ID_HEADER, WEBHOOK_SIGNATURE_HEADER, WEBHOOK_TIMESTAMP_HEADER, WebhookClaimState, WebhookEventType, WebhookOutcome, WebhookVerificationReason, };
 export type { VerifyWebhookInput, WebhookEnvelope, WebhookEventData, WebhookEventName, WebhookVerifyResult, };
 /**
  * Checks one webhook delivery's signature and timestamp. This is the
  * low-level check; {@link createWebhookHandler} adds deduplication, parsing,
  * and routing on top.
  *
- * Deliveries are signed with the [Standard Webhooks](https://www.standardwebhooks.com)
- * scheme (HMAC-SHA256 over `webhook-id.webhook-timestamp.body`). Any matching
- * `v1,` signature passes, and every secret you pass is tried. Timestamps more
- * than 5 minutes from your clock are rejected. It never throws; a failure is
- * returned as `{ ok: false, reason }`.
+ * The platform signs each delivery with a short-lived key it certifies under
+ * a platform root this SDK pins. A delivery passes when the certificate
+ * chains to a pinned root, the certified key signed the body and its
+ * identity, the signature is at most 60 seconds old, and the delivery names
+ * this backend's secret key id. It never throws; a failure is returned as
+ * `{ ok: false, reason, detail }`.
  *
- * @param input The raw body, the headers, and your accepted secrets.
- * @returns `{ ok: true, id, timestamp }` for a valid delivery, or
- *   `{ ok: false, reason }`.
+ * @param input The raw body, the headers, and this backend's secret key.
+ * @returns `{ ok: true, id, timestamp, businessId, environmentId, type }` for
+ *   a valid delivery, or `{ ok: false, reason, detail }`.
  *
  * @example Route deliveries yourself
  * ```ts
  * import { verifyWebhook } from "@farthershore/backend/webhooks";
  *
- * declare const webhookSecret: string; // the endpoint's fswh_ signing secret
- *
  * export async function POST(request: Request): Promise<Response> {
  *   const body = await request.text();
- *   const result = verifyWebhook({
+ *   const result = await verifyWebhook({
  *     body,
  *     headers: request.headers,
- *     secrets: [webhookSecret],
+ *     secretKey: process.env.FS_SECRET_KEY ?? "",
  *   });
  *   if (!result.ok) {
  *     return Response.json({ error: result.reason }, { status: 401 });
  *   }
- *   const event = JSON.parse(body) as { type: string };
- *   console.log(`delivery ${result.id}: ${event.type}`);
+ *   console.log(`delivery ${result.id}: ${result.type}`);
  *   return Response.json({ ok: true });
  * }
  * ```
  *
  * @category Webhooks
  */
-export declare function verifyWebhook(input: VerifyWebhookInput): WebhookVerifyResult;
+export declare function verifyWebhook(input: VerifyWebhookInput): Promise<WebhookVerifyResult>;
 /**
  * Returns whether a value is a {@link WebhookEventType} this SDK knows. Use it
  * to narrow an event's `type` before handling it.
@@ -82,6 +81,7 @@ export type WebhookHandlers = {
 /** Why a delivery was rejected (401 / 400 / 413) — surfaced through `onRejected`. */
 export type WebhookRejection = {
     reason: WebhookVerificationReason;
+    detail?: string;
 } | {
     reason: typeof ErrorCode.INVALID_JSON;
 } | {
@@ -158,10 +158,17 @@ export interface WebhookNonceStore {
     settle(id: string, token: string, outcome: WebhookSettlement): void | Promise<void>;
 }
 export interface CreateWebhookHandlerOptions {
-    /** The endpoint's signing secret (`fswh_…`). */
-    secret?: string;
-    /** Several accepted secrets (current first) — use while rolling a rotation. */
-    secrets?: readonly string[];
+    /**
+     * This backend's secret key (`FS_SECRET_KEY`). Deliveries must name its key
+     * id; the key itself is never sent.
+     */
+    secretKey: string;
+    /**
+     * Platform roots to trust instead of the pinned ones. For tests only: pass
+     * `TEST_ROOTS` from `@farthershore/backend/testing` to accept deliveries
+     * from `signWebhookForTesting`.
+     */
+    roots?: readonly PlatformRootKey[];
     /** Typed per-event handlers. Missing types are acknowledged and ignored. */
     on: WebhookHandlers;
     /**
@@ -291,15 +298,15 @@ export interface WebhookHandler {
  * ```ts
  * import { readBoundedRequestBody, verifyWebhook } from "@farthershore/backend/webhooks";
  *
- * declare const webhookSecret: string; // the endpoint's fswh_ signing secret
+ * declare const secretKey: string; // FS_SECRET_KEY
  *
  * export async function POST(request: Request): Promise<Response> {
  *   const body = await readBoundedRequestBody(request, 64 * 1024);
  *   if (body === null) return new Response("too large", { status: 413 });
- *   const result = verifyWebhook({
+ *   const result = await verifyWebhook({
  *     body,
  *     headers: request.headers,
- *     secrets: [webhookSecret],
+ *     secretKey,
  *   });
  *   if (!result.ok) return new Response(null, { status: 401 });
  *   return new Response(null, { status: 200 });
@@ -334,10 +341,10 @@ export declare function readBoundedRequestBody(request: Request, limit: number):
  * lost response, or a redelivery you asked for). Make your handler safe to
  * repeat on `webhookId` in your own store, or pass a `nonceStore`.
  *
- * @param options Your signing secret, per-event handlers, and optional hooks.
+ * @param options Your secret key, per-event handlers, and optional hooks.
  * @returns A handler with `fetch`, `express()`, and the framework-neutral
  *   `handle`.
- * @throws {Error} When no secret is given, or a secret is empty or malformed.
+ * @throws {Error} When `secretKey` is missing or not a secret key.
  *
  * @example Express
  * ```ts
@@ -347,11 +354,11 @@ export declare function readBoundedRequestBody(request: Request, limit: number):
  *   createWebhookHandler,
  * } from "@farthershore/backend/webhooks";
  *
- * declare const webhookSecret: string; // the endpoint's fswh_ signing secret
+ * declare const secretKey: string; // FS_SECRET_KEY
  *
  * const app = express();
  * const webhooks = createWebhookHandler({
- *   secret: webhookSecret,
+ *   secretKey,
  *   on: {
  *     [WebhookEventType.SUBSCRIPTION_CREATED]: async (event) => {
  *       console.log("provision", event.data.subscriptionId, event.businessId);
@@ -377,11 +384,10 @@ export declare function readBoundedRequestBody(request: Request, limit: number):
  *   createWebhookHandler,
  * } from "@farthershore/backend/webhooks";
  *
- * declare const currentSecret: string;
- * declare const previousSecret: string; // while you roll a rotation
+ * declare const secretKey: string; // FS_SECRET_KEY
  *
  * const webhooks = createWebhookHandler({
- *   secrets: [currentSecret, previousSecret],
+ *   secretKey,
  *   on: {
  *     [WebhookEventType.SUBSCRIPTION_CANCELED]: (event) => {
  *       console.log("deprovision", event.data.subscriptionId);

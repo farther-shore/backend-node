@@ -1,4 +1,4 @@
-import type { CanonicalSigningInput, SecretKeyKind } from "./runtime-types.js";
+import type { PlatformRootKey, SecretKeyKind } from "./runtime-types.js";
 /**
  * Computes the body hash the gateway signs: the lowercase hex SHA-256 of the
  * raw request bytes. Hash the bytes exactly as received, never a
@@ -43,96 +43,12 @@ export declare function sha256Hex(domain: string, value: unknown): Promise<strin
  */
 export declare const canonicalizeQuery: (query: string) => string;
 /**
- * Builds the exact string the gateway signs for a request. Every SDK produces
- * identical output for identical inputs, so you can use it to reproduce or
- * debug request signatures from any language.
- *
- * @param input The signed request fields.
- * @returns The canonical signing string.
- *
- * @example
- * ```ts
- * import {
- *   EMPTY_BODY_SHA256,
- *   buildCanonicalSigningString,
- *   verifyCanonicalSignature,
- * } from "@farthershore/backend";
- *
- * declare const signature: string;
- * declare const gatewayPublicJwk: JsonWebKey;
- * declare const contextHash: string;
- *
- * const canonical = buildCanonicalSigningString({
- *   method: "GET",
- *   path: "/v1/widgets",
- *   query: "",
- *   bodyHash: EMPTY_BODY_SHA256,
- *   requestId: "req_123",
- *   timestamp: 1767225600,
- *   businessId: "biz_123",
- *   backendId: "be_123",
- *   routeId: "route_123",
- *   policyVersion: "pv_1",
- *   contextHash,
- *   environmentId: "", // production
- * });
- * const ok = await verifyCanonicalSignature(canonical, signature, gatewayPublicJwk);
- * ```
- *
- * @category Auth
- */
-export declare const buildCanonicalSigningString: (input: CanonicalSigningInput) => string;
-/**
  * SHA-256 hex of the presented `X-Fs-Context` header value (identity-context
  * binding). A missing/empty context hashes the EMPTY string, so signer and
  * verifier agree byte-for-byte when there is no identity context. The value
  * feeds {@link CanonicalSigningInput.contextHash}.
  */
 export declare const hashContextToken: (token: string | null | undefined) => Promise<string>;
-/**
- * Signs a canonical signing string with an Ed25519 private key and returns the
- * base64url signature. Useful for building your own test fixtures; the
- * `@farthershore/backend/testing` helpers already do this for you.
- *
- * @param canonical The string from {@link buildCanonicalSigningString}.
- * @param privateJwk An Ed25519 private key as a JWK.
- * @returns The base64url-encoded signature.
- *
- * @example
- * ```ts
- * import { signCanonicalString } from "@farthershore/backend";
- * import { generateDevSignerKeys } from "@farthershore/backend/testing";
- *
- * declare const canonical: string;
- *
- * const keys = generateDevSignerKeys();
- * const signature = await signCanonicalString(canonical, keys.privateJwk);
- * ```
- *
- * @category Auth
- */
-export declare const signCanonicalString: (canonical: string, privateJwk: JsonWebKey) => Promise<string>;
-/**
- * Checks a base64url Ed25519 signature over a canonical signing string.
- *
- * @param canonical The string from {@link buildCanonicalSigningString}.
- * @param signatureB64Url The signature, base64url-encoded.
- * @param publicJwk The signer's Ed25519 public key as a JWK.
- * @returns `true` when the signature is valid.
- *
- * @example
- * ```ts
- * import { signCanonicalString, verifyCanonicalSignature } from "@farthershore/backend";
- * import { generateDevSignerKeys } from "@farthershore/backend/testing";
- *
- * const keys = generateDevSignerKeys();
- * const signature = await signCanonicalString("example", keys.privateJwk);
- * await verifyCanonicalSignature("example", signature, keys.publicJwk); // true
- * ```
- *
- * @category Auth
- */
-export declare const verifyCanonicalSignature: (canonical: string, signatureB64Url: string, publicJwk: JsonWebKey) => Promise<boolean>;
 /**
  * Tells whether a secret key is a live or test token from its prefix. It
  * does not validate the rest of the token.
@@ -153,3 +69,11 @@ export declare const verifyCanonicalSignature: (canonical: string, signatureB64U
  * @category Auth
  */
 export declare const secretKeyKind: (token: string) => SecretKeyKind | null;
+/**
+ * The platform roots this SDK release trusts: the public halves pinned for
+ * every Farther Shore environment, including each environment's next root
+ * once it is published. A certificate must chain to one of them.
+ */
+export declare const PINNED_PLATFORM_ROOTS: readonly PlatformRootKey[];
+/** The key id of a secret key: lowercase-hex SHA-256 of the secret. */
+export declare const secretKeyId: (secret: string) => Promise<string>;

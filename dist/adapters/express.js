@@ -98,6 +98,12 @@ var WebhookClaimState = {
   PROCESSED: "processed",
   SATURATED: "saturated"
 };
+var WebhookVerificationReason = {
+  MISSING_HEADERS: "missing_headers",
+  INVALID_TIMESTAMP: "invalid_timestamp",
+  TIMESTAMP_OUT_OF_TOLERANCE: "timestamp_out_of_tolerance",
+  NO_MATCHING_SIGNATURE: "no_matching_signature"
+};
 var WebhookEventType = {
   SUBSCRIPTION_CREATED: "subscription.created",
   SUBSCRIPTION_UPDATED: "subscription.updated",
@@ -238,9 +244,9 @@ var RUNTIME_ERROR_CODE_TO_ERROR_CODE = {
 };
 var FS_HEADER_PREFIX = "x-fs-";
 var WEBHOOK_HEADER_NAMES = {
-  id: "webhook-id",
-  timestamp: "webhook-timestamp",
-  signature: "webhook-signature",
+  id: "x-fs-webhook-id",
+  timestamp: "x-fs-webhook-timestamp",
+  signature: "x-fs-webhook-signature",
   event: "x-fs-webhook-event"
 };
 var HTTP_HEADER_NAMES = {
@@ -325,7 +331,62 @@ function invalidConfiguration(message) {
   return new FartherShoreError(ErrorCode.INVALID_CONFIGURATION, message);
 }
 
+// ../contracts/dist/runtime.js
+var FS_SECRET_KEY_ENV = "FS_SECRET_KEY";
+var RESPONSE_METERING_HEADER_NAMES = {
+  payload: "x-fs-metering",
+  signature: "x-fs-metering-sig",
+  token: "x-fs-metering-token"
+};
+var RESPONSE_METERING_TOKEN_CONTRACT = {
+  environmentVariable: FS_SECRET_KEY_ENV,
+  presentation: RESPONSE_METERING_HEADER_NAMES.token,
+  storage: "sha256-hash-only"
+};
+var MAX_BODY_BYTES2 = 10 * 1024 * 1024;
+var STREAMING_EXEMPT_CONTENT_TYPES = [
+  "text/event-stream",
+  "application/octet-stream",
+  "multipart/form-data"
+];
+var STREAMING_EXEMPT_CONTENT_TYPE_SET2 = new Set(STREAMING_EXEMPT_CONTENT_TYPES);
+var MAX_CONTEXT_HEADER_LENGTH = 16 * 1024;
+
+// ../contracts/dist/request-signing-v2.js
+var PLATFORM_CERTIFICATE_MAX_LIFETIME_SECONDS = 7 * 24 * 60 * 60;
+var PLATFORM_ROOT_KEYS = Object.freeze({
+  stage: Object.freeze([
+    {
+      kid: "fs-root-stage-2026-12",
+      publicKey: "qygQSHAWRw1lxvX8oRPrCieBG4keLYDli3yX2kHaJwY"
+    },
+    {
+      kid: "fs-root-stage-2027-06b",
+      publicKey: "kUuGifxUkUHkIFQsAP1vAnw8MtAcgy6yCgFjLL4lOB4"
+    }
+  ]),
+  production: Object.freeze([
+    {
+      kid: "fs-root-prod-2026-12",
+      publicKey: "T6ndL57lFfeElh6oKqyO2fRatuE5nCfmykE5or7S5So"
+    },
+    {
+      kid: "fs-root-prod-2027-06b",
+      publicKey: "mh5YApC2qdNFx1HVXSvJ4FeJdbYxWimBVU_jiNlE9H8"
+    }
+  ])
+});
+
+// src/runtime-signing.ts
+var PINNED_PLATFORM_ROOTS = [
+  ...PLATFORM_ROOT_KEYS.stage,
+  ...PLATFORM_ROOT_KEYS.production
+];
+
 // src/webhooks/index.ts
+var V2_WEBHOOK_REASONS = {
+  expired_signature: WebhookVerificationReason.TIMESTAMP_OUT_OF_TOLERANCE
+};
 var EVENT_TYPES = new Set(
   Object.values(WebhookEventType)
 );

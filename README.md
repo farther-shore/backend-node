@@ -14,7 +14,7 @@ install to deploy.
 This is the backend SDK: it runs inside your API, on your customers' requests.
 It is not a client for the Farther Shore management API.
 
-> **Status: `0.31.2`.** Pre-1.0: a minor release may break the API, so pin an
+> **Status: `0.32.0`.** Pre-1.0: a minor release may break the API, so pin an
 > exact version or a patch range and upgrade deliberately.
 
 ## Contents
@@ -186,9 +186,10 @@ export function databaseFor(ctx: FartherShoreContext): string {
 }
 ```
 
-To serve only some environments, pass `environments: [environment.production()]`
-(or `environment.preview(name)`, `environment.allPreviews()`). A request for
-any other environment is refused with `environment_mismatch`.
+Bind each runtime process to one explicit backend and one concrete environment
+by passing `backend` and `environment` (`environment.production()` or
+`environment.preview(name)`), or by setting `FS_BACKEND` and `FS_ENVIRONMENT`.
+A request for any other environment is refused with `environment_mismatch`.
 
 ## Reporting usage
 
@@ -281,18 +282,21 @@ const fs = initFromEnv({
 });
 ```
 
-The receiver verifies the [Standard Webhooks](https://www.standardwebhooks.com)
-signature over the raw body, rejects timestamps more than five minutes off,
-answers `2xx` to event types it does not know (pass `onUnknown` to log them)
-and answers `500` when a handler throws, so the platform retries.
+The receiver verifies the platform's signature over the raw body: a
+certificate under a platform root this SDK pins, a signature by the certified
+key, and that the delivery names this secret key's id. It rejects a signature
+more than 60 seconds old (with 5 seconds of clock skew), answers `2xx` to
+event types it does not know (pass `onUnknown` to log them) and answers `500`
+when a handler throws, so the platform retries.
 
 Delivery is at least once: the same event can arrive again with the same
 `delivery.webhookId`. Make handlers safe to repeat by keying the effect on that
 id, or pass a `nonceStore` that claims and settles each id in your own
 database.
 
-To receive webhooks somewhere without the secret key, use the standalone
-receiver with an `fswh_` signing secret:
+To receive webhooks outside `fs.middleware()`, use the standalone receiver with
+the same secret key. It makes no network call; the key never leaves the
+process:
 
 ```ts
 import express from "express";
@@ -301,11 +305,11 @@ import {
   createWebhookHandler,
 } from "@farthershore/backend/webhooks";
 
-declare const signingSecret: string;
+declare const secretKey: string; // FS_SECRET_KEY
 declare function flagAccount(subscriptionId: string): Promise<void>;
 
 const webhooks = createWebhookHandler({
-  secret: signingSecret,
+  secretKey,
   on: {
     [WebhookEventType.PAYMENT_FAILED]: async (event) => {
       await flagAccount(event.data.subscriptionId);
@@ -417,54 +421,53 @@ SDK.
 ```ts
 import { ErrorCode, FartherShoreError } from "@farthershore/backend";
 
-export function isRetryable(error: unknown): boolean {
+export function isForgedOrAltered(error: unknown): boolean {
   return (
-    error instanceof FartherShoreError &&
-    error.code === ErrorCode.JWKS_UNAVAILABLE
+    error instanceof FartherShoreError && error.code === ErrorCode.BAD_SIGNATURE
   );
 }
 ```
 
-| Code                          | Status | Meaning                                                                       |
-| ----------------------------- | ------ | ----------------------------------------------------------------------------- |
-| `missing_signature`           | 401    | The request carries no gateway signature.                                     |
-| `malformed_signature`         | 401    | A signature header is missing or cannot be decoded.                           |
-| `unknown_key_id`              | 401    | The request was signed with a key the gateway does not publish.               |
-| `jwks_unavailable`            | 401    | The client could not load its configuration or the gateway's public keys.     |
-| `bad_signature`               | 401    | The signature does not match: the request was changed after signing.          |
-| `body_hash_mismatch`          | 401    | The body is not the one the gateway signed, or could not be read.             |
-| `route_mismatch`              | 401    | The request is for another business or backend.                               |
-| `clock_skew`                  | 401    | The signature is just outside the window. Check the host's clock.             |
-| `expired_signature`           | 401    | The signature is older than five minutes.                                     |
-| `replayed_nonce`              | 401    | This exact request was already accepted, or the replay store failed.          |
-| `body_too_large`              | 413    | The body is over 10 MiB.                                                      |
-| `environment_mismatch`        | 401    | The request is for an environment this client or key does not serve.          |
-| `environment_unknown`         | 401    | The signed environment is not one of the business's environments.             |
-| `missing_token`               | 401    | No secret key was given (thrown by `initFromEnv`).                            |
-| `invalid_token`               | 401    | The secret key is malformed, or the platform rejected it.                     |
-| `context_unverified`          | 401    | No verified request: the middleware is not mounted, or the caller is invalid. |
-| `principal_required`          | 401    | The request is verified but carries no caller.                                |
-| `member_subject_required`     | 403    | The route is for members, and the caller is a service account.                |
-| `service_subject_required`    | 403    | The route is for service accounts, and the caller is a member.                |
-| `surface_not_allowed`         | 403    | The request came through a surface the route does not allow.                  |
-| `route_unknown`               | 403    | Signed correctly, but this backend does not serve the route yet.              |
-| `permission_denied`           | 403    | The caller lacks a required permission.                                       |
-| `invalid_json`                | 400    | The request body is not the JSON the handler expected.                        |
-| `internal_error`              | 500    | The handler failed with an error that is not the SDK's own.                   |
-| `webhook_secrets_unavailable` | 503    | The webhook signing secrets could not be loaded.                              |
-| `webhook_secret_missing`      | 503    | No webhook signing secret covers this key.                                    |
-| `method_not_allowed`          | 405    | A webhook delivery was not a `POST`.                                          |
-| `payload_too_large`           | 413    | A webhook body is over 1 MiB.                                                 |
-| `raw_body_unavailable`        | 400    | A webhook body could not be read as raw bytes.                                |
-| `invalid_envelope`            | 400    | A webhook body is not a valid event.                                          |
-| `business_mismatch`           | 401    | A webhook is for another business.                                            |
-| `store_unavailable`           | 503    | The webhook `nonceStore` failed, so the delivery is asked again later.        |
-| `in_flight`                   | 503    | Another delivery of the event is being handled.                               |
-| `handler_error`               | 500    | The webhook handler threw.                                                    |
-| `invalid_meter_key`           | none   | A `MeteringError`: a meter, measure or dimension name is invalid.             |
-| `invalid_meter_value`         | none   | A `MeteringError`: a value is negative, too large or inconsistent.            |
-| `invalid_units_consumed`      | none   | A `MeteringError`: a `unitsConsumed` key or amount is invalid.                |
-| `invalid_configuration`       | none   | Thrown at startup for an option the SDK cannot honour.                        |
+| Code                          | Status | Meaning                                                                        |
+| ----------------------------- | ------ | ------------------------------------------------------------------------------ |
+| `missing_signature`           | 401    | The request carries no gateway signature.                                      |
+| `malformed_signature`         | 401    | A signature header is missing or cannot be decoded.                            |
+| `unknown_key_id`              | 401    | The request does not name this secret key, so it was not sent to this backend. |
+| `jwks_unavailable`            | 401    | The signing verification keys could not be loaded.                             |
+| `bad_signature`               | 401    | The signature or its certificate does not verify; `details.reason` says which. |
+| `body_hash_mismatch`          | 401    | The body is not the one the gateway signed, or could not be read.              |
+| `route_mismatch`              | 401    | The request is for another business or backend.                                |
+| `clock_skew`                  | 401    | The signed request timestamp is too far ahead of local clock time.             |
+| `expired_signature`           | 401    | The signature is over 60 seconds old, or its certificate expired.              |
+| `replayed_nonce`              | 401    | This exact request was already accepted, or the replay store failed.           |
+| `body_too_large`              | 413    | The body is over 10 MiB.                                                       |
+| `environment_mismatch`        | 401    | The request is for an environment this client or key does not serve.           |
+| `environment_unknown`         | 401    | The signed environment is not one of the business's environments.              |
+| `missing_token`               | 401    | No secret key was given (thrown by `initFromEnv`).                             |
+| `invalid_token`               | 401    | The secret key is malformed, or the platform rejected it.                      |
+| `context_unverified`          | 401    | No verified request: the middleware is not mounted, or the caller is invalid.  |
+| `principal_required`          | 401    | The request is verified but carries no caller.                                 |
+| `member_subject_required`     | 403    | The route is for members, and the caller is a service account.                 |
+| `service_subject_required`    | 403    | The route is for service accounts, and the caller is a member.                 |
+| `surface_not_allowed`         | 403    | The request came through a surface the route does not allow.                   |
+| `route_unknown`               | 403    | Signed correctly, but this backend does not serve the route yet.               |
+| `permission_denied`           | 403    | The caller lacks a required permission.                                        |
+| `invalid_json`                | 400    | The request body is not the JSON the handler expected.                         |
+| `internal_error`              | 500    | The handler failed with an error that is not the SDK's own.                    |
+| `webhook_secrets_unavailable` | 503    | Platform webhook verification secrets could not be loaded.                     |
+| `webhook_secret_missing`      | 503    | No matching webhook verification secret is configured for this key id.         |
+| `method_not_allowed`          | 405    | A webhook delivery was not a `POST`.                                           |
+| `payload_too_large`           | 413    | A webhook body is over 1 MiB.                                                  |
+| `raw_body_unavailable`        | 400    | A webhook body could not be read as raw bytes.                                 |
+| `invalid_envelope`            | 400    | A webhook body is not a valid event.                                           |
+| `business_mismatch`           | 401    | A webhook is for another business.                                             |
+| `store_unavailable`           | 503    | The webhook `nonceStore` failed, so the delivery is asked again later.         |
+| `in_flight`                   | 503    | Another delivery of the event is being handled.                                |
+| `handler_error`               | 500    | The webhook handler threw.                                                     |
+| `invalid_meter_key`           | none   | A `MeteringError`: a meter, measure or dimension name is invalid.              |
+| `invalid_meter_value`         | none   | A `MeteringError`: a value is negative, too large or inconsistent.             |
+| `invalid_units_consumed`      | none   | A `MeteringError`: a `unitsConsumed` key or amount is invalid.                 |
+| `invalid_configuration`       | none   | Thrown at startup for an option the SDK cannot honour.                         |
 
 ## Testing
 
@@ -502,8 +505,9 @@ rt.authz.requirePermission(ctx, "widgets:write");
   client.
 - **Usage and traces.** `rt.usage.byMeter()` sums reported usage;
   `rt.trace.forRequest(id)` says why a request was verified or denied.
-- **Webhooks.** `signWebhookForTesting({ secret, type, data })` returns a
-  signed delivery to send to your receiver.
+- **Webhooks.** `await signWebhookForTesting({ secretKey, type, data })`
+  returns a signed delivery to send to a receiver built with
+  `roots: TEST_ROOTS`.
 - **A local server.** `createLocalDevRuntime({ tracePath })` builds the same
   runtime for a service you run locally and writes its keys to
   `.farthershore/dev-keys.json`, so a test runner in another process can sign

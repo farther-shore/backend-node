@@ -1,20 +1,19 @@
-import { type CanonicalSigningInput } from "../runtime-types.js";
-import { JwksClient } from "../core/jwks.js";
+import { type CanonicalSigningInput, type PlatformRootKey } from "../runtime-types.js";
 import type { FartherShoreSignedContext } from "../core/verifyContext.js";
 export declare const TEST_KID = "fs-runtime-test-2026";
 export declare const TEST_PRIVATE_JWK: JsonWebKey;
 export declare const TEST_PUBLIC_JWK: JsonWebKey;
-export type SignedHeaderOverrides = Partial<{
-    signature: string;
-    kid: string;
-    requestId: string;
-    timestamp: number;
-    businessId: string;
-    backendId: string;
-    routeId: string;
-    policyVersion: string;
-    bodyHash: string;
-}>;
+/** A fixed test platform root (NEVER a production root). */
+export declare const TEST_ROOT_KID = "fs-root-test-2026";
+/** The private half of the test root, for signing test certificates (NEVER a production root). */
+export declare const TEST_ROOT_PRIVATE_JWK: JsonWebKey;
+/** Trust this in tests: pass it as `roots` to `verifyRequest()`. */
+export declare const TEST_ROOTS: readonly PlatformRootKey[];
+/**
+ * The key id {@link makeSignedRequest} signs for by default. Pass it as
+ * `keyId` to `verifyRequest()`; a real backend's is `secretKeyId(FS_SECRET_KEY)`.
+ */
+export declare const TEST_KEY_ID: string;
 /** The request to sign with {@link makeSignedRequest}. Every field is optional. */
 export type SignedRequestSpec = {
     environmentId?: string | null;
@@ -63,8 +62,23 @@ export type SignedRequestSpec = {
      * dev simulator passes its ephemeral signer here.
      */
     privateJwk?: JsonWebKey;
-    /** Key id stamped into `x-fs-key-id`. Defaults to {@link TEST_KID}. */
+    /** The gateway key's id, certified and signed. Defaults to {@link TEST_KID}. */
     kid?: string;
+    /**
+     * Sign as a dev simulator with these keys: its signing key, its root, and
+     * `keyIds: [secretKeyId(signer.secretKey)]`. Explicit fields still win.
+     */
+    signer?: DevSignerKeys;
+    /** Root private JWK that certifies the key. Defaults to {@link TEST_ROOT_PRIVATE_JWK}. */
+    rootPrivateJwk?: JsonWebKey;
+    /** The root's id. Defaults to {@link TEST_ROOT_KID}. */
+    rootKid?: string;
+    /** Key ids the request may be served by. Defaults to `[TEST_KEY_ID]`. */
+    keyIds?: readonly string[];
+    /** The environment version. Defaults to `1`. */
+    environmentEpoch?: number;
+    /** Where post-stream usage is reported. Defaults to a test URL. */
+    reportUrl?: string;
     /**
      * Consumer-principal wave (D3) — the `X-Fs-Context` value to bind into the
      * request signature (and stamp as the `x-fs-context` header), for example from
@@ -75,8 +89,8 @@ export type SignedRequestSpec = {
     contextToken?: string;
 };
 /**
- * Signs a request exactly the way the gateway does and returns the signed
- * `x-fs-*` headers. Use it to test that your backend accepts genuine requests
+ * Signs a request exactly the way the gateway does (a certificate under a
+ * test root, then the v2 signature) and returns the signed `x-fs-*` headers. Use it to test that your backend accepts genuine requests
  * and rejects tampered ones.
  *
  * Signs with a fixed test key by default; pass `privateJwk` and `kid` to sign
@@ -90,7 +104,7 @@ export type SignedRequestSpec = {
  * @example Reject a tampered request
  * ```ts
  * import { FartherShoreError, NonceCache, verifyRequest } from "@farthershore/backend";
- * import { makeSignedRequest, memoryJwks } from "@farthershore/backend/testing";
+ * import { TEST_KEY_ID, TEST_ROOTS, makeSignedRequest } from "@farthershore/backend/testing";
  *
  * const signed = await makeSignedRequest({ method: "GET", path: "/v1/widgets" });
  * signed.headers["x-fs-business-id"] = "biz_other";
@@ -98,7 +112,7 @@ export type SignedRequestSpec = {
  * try {
  *   await verifyRequest(
  *     { ...signed.input, headers: signed.headers },
- *     { jwks: memoryJwks(), nonceCache: new NonceCache() },
+ *     { keyId: TEST_KEY_ID, roots: TEST_ROOTS, nonceCache: new NonceCache(), environments: [] },
  *   );
  * } catch (error) {
  *   console.log((error as FartherShoreError).code); // "bad_signature"
@@ -118,57 +132,6 @@ export declare function makeSignedRequest(spec?: SignedRequestSpec): Promise<{
     claim: CanonicalSigningInput;
     headers: Record<string, string>;
 }>;
-/**
- * Creates a key client that serves public keys from memory, with no network
- * calls. Pass it as `jwks` to `verifyRequest()` in tests.
- *
- * @param keys The public keys to serve, each with a `kid`. Defaults to the
- *   fixed test key that {@link makeSignedRequest} signs with.
- * @returns A key client.
- *
- * @example
- * ```ts
- * import { NonceCache, verifyRequest } from "@farthershore/backend";
- * import {
- *   generateDevSignerKeys,
- *   makeSignedRequest,
- *   memoryJwks,
- * } from "@farthershore/backend/testing";
- *
- * const keys = generateDevSignerKeys();
- * const signed = await makeSignedRequest({ privateJwk: keys.privateJwk, kid: keys.kid });
- * const ctx = await verifyRequest(
- *   { ...signed.input, headers: signed.headers },
- *   { jwks: memoryJwks([{ ...keys.publicJwk, kid: keys.kid }]), nonceCache: new NonceCache() },
- * );
- * ```
- *
- * @category Testing
- */
-export declare function memoryJwks(keys?: Array<JsonWebKey & {
-    kid?: string;
-}>): JwksClient;
-/**
- * Creates a key client whose key fetch always fails. Use it to test that your
- * backend rejects requests when the gateway's keys cannot be loaded.
- *
- * @returns A key client that can never load keys.
- *
- * @example
- * ```ts
- * import { FartherShoreError, NonceCache, verifyRequest } from "@farthershore/backend";
- * import { makeSignedRequest, unreachableJwks } from "@farthershore/backend/testing";
- *
- * const signed = await makeSignedRequest();
- * await verifyRequest(
- *   { ...signed.input, headers: signed.headers },
- *   { jwks: unreachableJwks(), nonceCache: new NonceCache() },
- * ).catch((error: FartherShoreError) => console.log(error.code)); // "jwks_unavailable"
- * ```
- *
- * @category Testing
- */
-export declare function unreachableJwks(): JwksClient;
 /**
  * Encodes caller claims as an `x-fs-context` header value, exactly as the
  * gateway sends it: base64url JSON, not a signed token. The gateway's request
@@ -207,12 +170,16 @@ export type DevSignerKeys = {
     kid: string;
     privateJwk: JsonWebKey;
     publicJwk: JsonWebKey;
+    /** A throwaway platform root that certifies the signing key. */
+    root: PlatformRootKey;
+    rootPrivateJwk: JsonWebKey;
     /** Ephemeral fsrt_test_ secret key (bootstrap bearer + metering HMAC). */
     secretKey: string;
 };
 /**
  * Generates a fresh set of throwaway dev keys: an Ed25519 request-signing key
- * pair with a key id and a `fsrt_test_` secret key. It is synchronous. Never use these keys in
+ * pair with a key id, a platform root that certifies it, and a `fsrt_test_`
+ * secret key. It is synchronous. Never use these keys in
  * production.
  *
  * @returns The generated keys.

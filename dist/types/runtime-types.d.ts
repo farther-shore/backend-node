@@ -138,11 +138,9 @@ export declare const SECRET_KEY_PREFIXES: {
     readonly test: "fsrt_test_";
 };
 export type SecretKeyKind = keyof typeof SECRET_KEY_PREFIXES;
-export declare const SECRET_KEY_OPERATIONS: readonly ["gateway_verification", "metering", "health", "tunnel", "drift_report", "webhook_secrets"];
+export declare const SECRET_KEY_OPERATIONS: readonly ["gateway_verification", "metering", "health", "tunnel", "drift_report"];
 export type SecretKeyOperation = (typeof SECRET_KEY_OPERATIONS)[number];
 export declare const RUNTIME_HEADER_NAMES: {
-    readonly signature: "x-fs-signature";
-    readonly keyId: "x-fs-key-id";
     readonly requestId: "x-fs-request-id";
     readonly timestamp: "x-fs-timestamp";
     readonly businessId: "x-fs-business-id";
@@ -159,9 +157,9 @@ export declare const FS_HEADER_PREFIX = "x-fs-";
 export declare const CONTEXT_HEADER = "x-fs-context";
 /** Standard Webhooks headers plus our convenience event-type header. */
 export declare const WEBHOOK_HEADER_NAMES: {
-    readonly id: "webhook-id";
-    readonly timestamp: "webhook-timestamp";
-    readonly signature: "webhook-signature";
+    readonly id: "x-fs-webhook-id";
+    readonly timestamp: "x-fs-webhook-timestamp";
+    readonly signature: "x-fs-webhook-signature";
     readonly event: "x-fs-webhook-event";
 };
 /** Standard HTTP headers the SDK reads or writes. */
@@ -189,8 +187,6 @@ export declare const RUNTIME_PATHS: {
     readonly bootstrap: "/v1/runtime/bootstrap";
     readonly health: "/v1/runtime/health";
     readonly drift: "/v1/runtime/drift";
-    readonly webhookSecrets: "/v1/runtime/webhook-secrets";
-    readonly jwks: "/.well-known/jwks.json";
     readonly meteringEvents: "/v1/metering/events";
 };
 /** Mirrors SERVICE_JWT_CLOCK_SKEW_SECONDS — the per-request signer reuses the
@@ -213,7 +209,7 @@ export type CanonicalSigningInput = {
     method: string;
     /** Request path (no host, no query). */
     path: string;
-    /** Raw query string (without leading '?'), or "" when absent. */
+    /** Raw query bytes after the first `?`, verbatim; "" when absent. */
     query: string;
     /** Lowercase-hex SHA-256 of the raw body, EMPTY_BODY_SHA256, or "STREAM". */
     bodyHash: string;
@@ -225,20 +221,75 @@ export type CanonicalSigningInput = {
     businessId: string;
     /** The backend the gateway is forwarding to. */
     backendId: string;
+    /** The environment id; "" for production. */
+    environmentId: string;
+    /** The environment version; a recreated environment differs. */
+    environmentEpoch: number;
     /** Resolved route id; "" when unresolved. */
     routeId: string;
     /** The version of your business's published configuration that served the request. */
     policyVersion: string;
     /**
-     * Consumer-principal wave (D3) — SHA-256 hex of the presented `X-Fs-Context`
-     * header value, or the SHA-256 of the EMPTY string when no context is sent.
-     * Bound into the canonical string so one request-signature verification
-     * covers both the request and the identity context. Compute via
-     * {@link hashContextToken}.
+     * SHA-256 hex of the presented `X-Fs-Context` header value, or of the EMPTY
+     * string when no context is sent. Bound into the signed string so one
+     * verification covers both the request and the identity context.
      */
     contextHash: string;
-    environmentId: string;
+    /** Key ids (SHA-256 of each secret key) allowed to serve this request. */
+    keyIds: readonly string[];
+    /** Absolute https URL post-stream usage for this request is reported to. */
+    reportUrl: string;
+    /** Id of the certified gateway key that signed the request. */
+    certificateKid: string;
 };
+/** The signed fields of one v2 webhook delivery. */
+export type WebhookSigningInputV2 = {
+    webhookId: string;
+    /** Unix seconds at signing time. */
+    timestamp: number;
+    businessId: string;
+    environmentId: string;
+    eventType: string;
+    /** Lowercase-hex SHA-256 of the raw body. */
+    bodyHash: string;
+    keyIds: readonly string[];
+    certificateKid: string;
+};
+/** A pinned platform root: its id and raw Ed25519 public key (base64url). */
+export type PlatformRootKey = {
+    kid: string;
+    publicKey: string;
+};
+/** What a platform certificate vouches for. */
+export type PlatformCertificateClaims = {
+    purpose: "request" | "webhook";
+    kid: string;
+    /** Raw Ed25519 public key, base64url. */
+    publicKey: string;
+    notBefore: number;
+    notAfter: number;
+    rootKid: string;
+};
+/** Headers the gateway signs each request with (v2, the only signature). */
+export declare const REQUEST_SIGNING_HEADER_NAMES: {
+    readonly signature: "x-fs-signature-v2";
+    readonly certificate: "x-fs-certificate";
+    readonly keyIds: "x-fs-key-ids";
+    readonly environmentEpoch: "x-fs-environment-epoch";
+    readonly reportUrl: "x-fs-report-url";
+};
+/** Headers each webhook delivery is signed with (v2, the only signature). */
+export declare const WEBHOOK_SIGNING_HEADER_NAMES: {
+    readonly signature: "x-fs-webhook-signature";
+    readonly certificate: "x-fs-certificate";
+    readonly webhookId: "x-fs-webhook-id";
+    readonly timestamp: "x-fs-webhook-timestamp";
+    readonly keyIds: "x-fs-key-ids";
+};
+/** Seconds a signature stays valid after its timestamp. */
+export declare const SIGNATURE_WINDOW_SECONDS = 60;
+/** Clock skew allowed in either direction. */
+export declare const SIGNATURE_CLOCK_SKEW_SECONDS = 5;
 export type RuntimeEnvironmentKind = SecretKeyKind;
 export type TransportMode = "direct" | "tunnel";
 export type TransportRunner = "embedded" | "sidecar";
@@ -246,6 +297,10 @@ export type RuntimeBootstrapRequest = {
     instanceId?: string;
     sdkVersion?: string;
     sdkLanguage?: string;
+    target?: {
+        backend: string;
+        environment: string;
+    };
 };
 export type RuntimeVerificationConfig = {
     required: true;
@@ -330,6 +385,8 @@ export type RuntimeBootstrapResponse = {
     environment: {
         id: string | null;
         kind: RuntimeEnvironmentKind;
+        /** Environment epoch for exact-target identity pinning. */
+        epoch?: number;
         /** The key's scope as text (all | production | non-production |
          *  kind:<kind> | env:<environment>). Optional: older API versions omit it. */
         scope?: string;
