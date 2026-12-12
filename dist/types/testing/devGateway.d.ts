@@ -1,3 +1,4 @@
+import { type ResponseMeteringUsagePayload } from "../response-metering.js";
 import { type RuntimeBootstrapResponse, type RuntimeEnvironmentLabel, type RuntimePostStreamUsageEvent } from "../runtime-types.js";
 import type { DevMode } from "./traceSink.js";
 import type { DevSignerKeys } from "./signers.js";
@@ -42,6 +43,11 @@ export type DevGateway = {
     bootstrap: RuntimeBootstrapResponse;
     /** Every captured attested post-stream usage report. */
     reportUsageEvents: RuntimePostStreamUsageEvent[];
+    /** Verify and consume response headers, bound to the originating request. */
+    acceptResponse(headers: Headers, request: {
+        method: string;
+        path: string;
+    }): Promise<ResponseMeteringUsagePayload>;
     businessId: string;
     backendId: string;
 };

@@ -253,10 +253,10 @@ function promiseAllObject(promisesObj) {
   });
 }
 function randomString(length = 10) {
-  const chars = "abcdefghijklmnopqrstuvwxyz";
+  const chars2 = "abcdefghijklmnopqrstuvwxyz";
   let str = "";
   for (let i = 0; i < length; i++) {
-    str += chars[Math.floor(Math.random() * chars.length)];
+    str += chars2[Math.floor(Math.random() * chars2.length)];
   }
   return str;
 }
@@ -620,16 +620,16 @@ function cleanEnum(obj) {
 }
 function base64ToUint8Array(base643) {
   const binaryString = atob(base643);
-  const bytes = new Uint8Array(binaryString.length);
+  const bytes4 = new Uint8Array(binaryString.length);
   for (let i = 0; i < binaryString.length; i++) {
-    bytes[i] = binaryString.charCodeAt(i);
+    bytes4[i] = binaryString.charCodeAt(i);
   }
-  return bytes;
+  return bytes4;
 }
-function uint8ArrayToBase64(bytes) {
+function uint8ArrayToBase64(bytes4) {
   let binaryString = "";
-  for (let i = 0; i < bytes.length; i++) {
-    binaryString += String.fromCharCode(bytes[i]);
+  for (let i = 0; i < bytes4.length; i++) {
+    binaryString += String.fromCharCode(bytes4[i]);
   }
   return btoa(binaryString);
 }
@@ -638,22 +638,22 @@ function base64urlToUint8Array(base64url4) {
   const padding = "=".repeat((4 - base643.length % 4) % 4);
   return base64ToUint8Array(base643 + padding);
 }
-function uint8ArrayToBase64url(bytes) {
-  return uint8ArrayToBase64(bytes).replace(/\+/g, "-").replace(/\//g, "_").replace(/=/g, "");
+function uint8ArrayToBase64url(bytes4) {
+  return uint8ArrayToBase64(bytes4).replace(/\+/g, "-").replace(/\//g, "_").replace(/=/g, "");
 }
 function hexToUint8Array(hex3) {
   const cleanHex = hex3.replace(/^0x/, "");
   if (cleanHex.length % 2 !== 0) {
     throw new Error("Invalid hex string length");
   }
-  const bytes = new Uint8Array(cleanHex.length / 2);
+  const bytes4 = new Uint8Array(cleanHex.length / 2);
   for (let i = 0; i < cleanHex.length; i += 2) {
-    bytes[i / 2] = Number.parseInt(cleanHex.slice(i, i + 2), 16);
+    bytes4[i / 2] = Number.parseInt(cleanHex.slice(i, i + 2), 16);
   }
-  return bytes;
+  return bytes4;
 }
-function uint8ArrayToHex(bytes) {
-  return Array.from(bytes).map((b) => b.toString(16).padStart(2, "0")).join("");
+function uint8ArrayToHex(bytes4) {
+  return Array.from(bytes4).map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 function members(proto, table) {
   for (const key2 in table) {
@@ -1374,7 +1374,7 @@ var regexes_exports = {};
 __export(regexes_exports, {
   anyString: () => anyString,
   base64: () => base64,
-  base64url: () => base64url,
+  base64url: () => base64url2,
   bigint: () => bigint,
   boolean: () => boolean,
   browserEmail: () => browserEmail,
@@ -1426,7 +1426,7 @@ __export(regexes_exports, {
   sha512_base64url: () => sha512_base64url,
   sha512_hex: () => sha512_hex,
   string: () => string,
-  time: () => time,
+  time: () => time2,
   ulid: () => ulid,
   undefined: () => _undefined,
   unicodeEmail: () => unicodeEmail,
@@ -1451,7 +1451,7 @@ function timeSource(args) {
   const regex = typeof args.precision === "number" ? args.precision === -1 ? `${hhmm}` : args.precision === 0 ? `${hhmm}:[0-5]\\d` : `${hhmm}:[0-5]\\d\\.\\d{${args.precision}}` : args.seconds ? `${hhmm}:[0-5]\\d(?:\\.\\d+)?` : `${hhmm}(?::[0-5]\\d(?:\\.\\d+)?)?`;
   return regex;
 }
-function time(args) {
+function time2(args) {
   return new RegExp(`^${timeSource(args)}$`);
 }
 function datetime(args) {
@@ -1468,7 +1468,7 @@ function fixedBase64(bodyLength, padding) {
 function fixedBase64url(length) {
   return new RegExp(`^[A-Za-z0-9_-]{${length}}$`);
 }
-var cuid, cuid2, ulid, xid, ksuid, nanoid, duration, extendedDuration, guid, uuid, uuid4, uuid6, uuid7, email, html5Email, rfc5322Email, unicodeEmail, idnEmail, browserEmail, _emoji, ipv4, ipv6, mac, cidrv4, cidrv6, base64, base64url, hostname, domain, httpProtocol, e164, creditCard, currencyCode, iban, dateSource, date, anyString, string, bigint, integer, number, boolean, _null, _undefined, lowercase, uppercase, hex, md5_hex, md5_base64, md5_base64url, sha1_hex, sha1_base64, sha1_base64url, sha256_hex, sha256_base64, sha256_base64url, sha384_hex, sha384_base64, sha384_base64url, sha512_hex, sha512_base64, sha512_base64url;
+var cuid, cuid2, ulid, xid, ksuid, nanoid, duration, extendedDuration, guid, uuid, uuid4, uuid6, uuid7, email, html5Email, rfc5322Email, unicodeEmail, idnEmail, browserEmail, _emoji, ipv4, ipv6, mac, cidrv4, cidrv6, base64, base64url2, hostname, domain, httpProtocol, e164, creditCard, currencyCode, iban, dateSource, date, anyString, string, bigint, integer, number, boolean, _null, _undefined, lowercase, uppercase, hex, md5_hex, md5_base64, md5_base64url, sha1_hex, sha1_base64, sha1_base64url, sha256_hex, sha256_base64, sha256_base64url, sha384_hex, sha384_base64, sha384_base64url, sha512_hex, sha512_base64, sha512_base64url;
 var init_regexes = __esm({
   "../../node_modules/.pnpm/zod@4.6.7_patch_hash=597ab006bbb980f37ab49f210d34b83ef3a54a25a75bfaa13246766e745b7800/node_modules/zod/v4/core/regexes.js"() {
     init_util();
@@ -1505,7 +1505,7 @@ var init_regexes = __esm({
     cidrv4 = /^((25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]|[0-9])\.){3}(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]|[0-9])\/([0-9]|[1-2][0-9]|3[0-2])$/;
     cidrv6 = /^(([0-9a-fA-F]{1,4}:){7}[0-9a-fA-F]{1,4}|([0-9a-fA-F]{1,4}:){1,7}:|([0-9a-fA-F]{1,4}:){1,6}:[0-9a-fA-F]{1,4}|([0-9a-fA-F]{1,4}:){1,5}(:[0-9a-fA-F]{1,4}){1,2}|([0-9a-fA-F]{1,4}:){1,4}(:[0-9a-fA-F]{1,4}){1,3}|([0-9a-fA-F]{1,4}:){1,3}(:[0-9a-fA-F]{1,4}){1,4}|([0-9a-fA-F]{1,4}:){1,2}(:[0-9a-fA-F]{1,4}){1,5}|[0-9a-fA-F]{1,4}:((:[0-9a-fA-F]{1,4}){1,6})|:((:[0-9a-fA-F]{1,4}){1,7}|:))\/(12[0-8]|1[01][0-9]|[1-9]?[0-9])$/;
     base64 = /^$|^(?:[0-9a-zA-Z+/]{4})*(?:(?:[0-9a-zA-Z+/]{2}==)|(?:[0-9a-zA-Z+/]{3}=))?$/;
-    base64url = /^(?:[A-Za-z0-9_-]{4})*(?:[A-Za-z0-9_-]{2,3})?$/;
+    base64url2 = /^(?:[A-Za-z0-9_-]{4})*(?:[A-Za-z0-9_-]{2,3})?$/;
     hostname = /^(?=.{1,253}\.?$)[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[-0-9a-zA-Z]{0,61}[0-9a-zA-Z])?)*\.?$/;
     domain = /^(?=.{1,253}$)([a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,63}$/;
     httpProtocol = /^https?$/;
@@ -3049,7 +3049,7 @@ var init_schemas = __esm({
       $ZodStringFormat.init(inst, def);
     });
     $ZodISOTime = /* @__PURE__ */ $constructor("$ZodISOTime", (inst, def) => {
-      def.pattern ?? (def.pattern = time(def));
+      def.pattern ?? (def.pattern = time2(def));
       $ZodStringFormat.init(inst, def);
     });
     $ZodISODuration = /* @__PURE__ */ $constructor("$ZodISODuration", (inst, def) => {
@@ -3506,15 +3506,15 @@ var init_schemas = __esm({
         const keys2 = normalized.allKeys;
         const doc = new Doc(["payload", "ctx"], { shape, inst, memo: memo2, keys: keys2 });
         const parseStr = (k) => `shape[${k}]._zod.run({ value: input[${k}], issues: [] }, ctx)`;
-        const prefixStr = (id, k) => `
-          let ${id}_ab = false;
-          for (let i = 0; i < ${id}.issues.length; i++) {
-            const iss = ${id}.issues[i];
+        const prefixStr = (id2, k) => `
+          let ${id2}_ab = false;
+          for (let i = 0; i < ${id2}.issues.length; i++) {
+            const iss = ${id2}.issues[i];
             iss.path = iss.path ? [${k}, ...iss.path] : [${k}];
             payload.issues.push(iss);
-            if (iss.continue !== true) ${id}_ab = true;
+            if (iss.continue !== true) ${id2}_ab = true;
           }
-          if (${id}_ab && ctx && ctx.abortEarly) {
+          if (${id2}_ab && ctx && ctx.abortEarly) {
             payload.value = newResult;
             return payload;
           }`;
@@ -3529,34 +3529,34 @@ var init_schemas = __esm({
           const key2 = keys2[keyIndex];
           if (key2 === "__proto__")
             continue;
-          const id = ids[key2];
+          const id2 = ids[key2];
           const k = `keys[${keyIndex}]`;
           const isPresent = `${k} in input`;
           const schema = shape[key2];
           const optin = schema?._zod?.optin;
           const isOptionalIn = optin !== void 0;
           const isOptionalOut = schema?._zod?.optout === "optional";
-          doc.write(`const ${id} = ${parseStr(k)};`);
+          doc.write(`const ${id2} = ${parseStr(k)};`);
           if (isOptionalIn && isOptionalOut) {
-            const assign = optin === "optional" ? `${id}_present` : `${id}.value !== undefined || ${id}_present`;
+            const assign = optin === "optional" ? `${id2}_present` : `${id2}.value !== undefined || ${id2}_present`;
             doc.write(`
-        const ${id}_present = ${isPresent};
-        if (!${id}.issues.length || ${id}_present) {
-          if (${id}.issues.length) {${prefixStr(id, k)}
+        const ${id2}_present = ${isPresent};
+        if (!${id2}.issues.length || ${id2}_present) {
+          if (${id2}.issues.length) {${prefixStr(id2, k)}
           }
 
           if (${assign}) {
-            newResult[${k}] = ${id}.value;
+            newResult[${k}] = ${id2}.value;
           }
         }
 
       `);
           } else if (!isOptionalIn) {
             doc.write(`
-        const ${id}_present = ${isPresent};
-        if (${id}.issues.length) {${prefixStr(id, k)}
+        const ${id2}_present = ${isPresent};
+        if (${id2}.issues.length) {${prefixStr(id2, k)}
         }
-        if (!${id}_present && !${id}.issues.length) {
+        if (!${id2}_present && !${id2}.issues.length) {
           payload.issues.push({
             code: "invalid_type",
             expected: "nonoptional",
@@ -3569,22 +3569,22 @@ var init_schemas = __esm({
           }
         }
 
-        if (${id}_present) {
-          newResult[${k}] = ${id}.value;
+        if (${id2}_present) {
+          newResult[${k}] = ${id2}.value;
         }
 
       `);
           } else {
             doc.write(`
-        if (${id}.issues.length) {${prefixStr(id, k)}
+        if (${id2}.issues.length) {${prefixStr(id2, k)}
         }
       `);
             if (optin === "defaulted") {
-              doc.write(`newResult[${k}] = ${id}.value;`);
+              doc.write(`newResult[${k}] = ${id2}.value;`);
             } else {
               doc.write(`
-        if (${id}.value !== undefined || ${isPresent}) {
-          newResult[${k}] = ${id}.value;
+        if (${id2}.value !== undefined || ${isPresent}) {
+          newResult[${k}] = ${id2}.value;
         }
       `);
             }
@@ -13095,9 +13095,9 @@ function generateChecks(doc, ctx, schema, accessor) {
         break;
       }
       case "length_equals": {
-        const exact = numericOperand(def.length, "length_equals");
-        const len = codePointLengthVar(doc, ctx, currentAccessor, `${currentAccessor}.length >= ${exact} && ${currentAccessor}.length <= ${def.length * 2}`);
-        doc.write(`if (${len} !== ${exact}) return INVALID;`);
+        const exact2 = numericOperand(def.length, "length_equals");
+        const len = codePointLengthVar(doc, ctx, currentAccessor, `${currentAccessor}.length >= ${exact2} && ${currentAccessor}.length <= ${def.length * 2}`);
+        doc.write(`if (${len} !== ${exact2}) return INVALID;`);
         break;
       }
       case "min_size":
@@ -15692,26 +15692,26 @@ function extractDefs(ctx, schema) {
     return;
   const idToSchema = /* @__PURE__ */ new Map();
   for (const entry of ctx.seen.entries()) {
-    const id = ctx.metadataRegistry.get(entry[0])?.id;
-    if (id) {
-      const existing = idToSchema.get(id);
+    const id2 = ctx.metadataRegistry.get(entry[0])?.id;
+    if (id2) {
+      const existing = idToSchema.get(id2);
       if (existing && existing !== entry[0]) {
-        throw new Error(`Duplicate schema id "${id}" detected during JSON Schema conversion. Two different schemas cannot share the same id when converted together.`);
+        throw new Error(`Duplicate schema id "${id2}" detected during JSON Schema conversion. Two different schemas cannot share the same id when converted together.`);
       }
-      idToSchema.set(id, entry[0]);
+      idToSchema.set(id2, entry[0]);
     }
   }
   const makeURI = (entry) => {
     const defsSegment = ctx.target === "draft-2020-12" ? "$defs" : "definitions";
     if (ctx.external) {
       const externalId = ctx.external.registry.get(entry[0])?.id;
-      const uriGenerator = ctx.external.uri ?? ((id2) => id2);
+      const uriGenerator = ctx.external.uri ?? ((id3) => id3);
       if (externalId) {
         return { ref: uriGenerator(externalId) };
       }
-      const id = entry[1].defId ?? entry[1].schema.id ?? `schema${ctx.counter++}`;
-      entry[1].defId = id;
-      return { defId: id, ref: `${uriGenerator("__shared")}#/${defsSegment}/${encodeJSONPointerSegment(id)}` };
+      const id2 = entry[1].defId ?? entry[1].schema.id ?? `schema${ctx.counter++}`;
+      entry[1].defId = id2;
+      return { defId: id2, ref: `${uriGenerator("__shared")}#/${defsSegment}/${encodeJSONPointerSegment(id2)}` };
     }
     const uriPrefix = `#`;
     const defUriPrefix = `${uriPrefix}/${defsSegment}/`;
@@ -15759,8 +15759,8 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
         continue;
       }
     }
-    const id = ctx.metadataRegistry.get(entry[0])?.id;
-    if (id) {
+    const id2 = ctx.metadataRegistry.get(entry[0])?.id;
+    if (id2) {
       extractToDef(entry);
       continue;
     }
@@ -15991,10 +15991,10 @@ function finalize(ctx, schema) {
   } else {
   }
   if (ctx.external?.uri) {
-    const id = ctx.external.registry.get(schema)?.id;
-    if (!id)
+    const id2 = ctx.external.registry.get(schema)?.id;
+    if (!id2)
       throw new Error("Schema is missing an `id` property");
-    result.$id = ctx.external.uri(id);
+    result.$id = ctx.external.uri(id2);
   }
   assignProps(result, root.defId ? root.schema : root.def ?? root.schema);
   const rootMetaId = ctx.metadataRegistry.get(schema)?.id;
@@ -16180,7 +16180,7 @@ function stringifyKeyNames(bySchema, json3, visited) {
   const values = json3.enum ?? (json3.const !== void 0 ? [json3.const] : void 0);
   if (!numericType && !values?.some((v) => typeof v === "number"))
     return json3;
-  const { minimum, maximum, exclusiveMinimum, exclusiveMaximum, multipleOf, format, id, ...rest } = json3;
+  const { minimum, maximum, exclusiveMinimum, exclusiveMaximum, multipleOf, format, id: id2, ...rest } = json3;
   if (rest.enum)
     rest.enum = rest.enum.map((v) => typeof v === "number" ? String(v) : v);
   else if (typeof rest.const === "number")
@@ -16199,8 +16199,8 @@ function rewriteKeyNames(ctx) {
       bySchema.set(entry.schema, entry);
   }
   const rewrites = /* @__PURE__ */ new Map();
-  for (const record2 of pendingRecords.get(ctx) ?? []) {
-    const seen = ctx.seen.get(record2);
+  for (const record3 of pendingRecords.get(ctx) ?? []) {
+    const seen = ctx.seen.get(record3);
     const names = (seen?.def ?? seen?.schema)?.propertyNames;
     if (!names || names === true || rewrites.has(names))
       continue;
@@ -16342,7 +16342,7 @@ var init_json_schema_processors = __esm({
     };
     exactPatterns = /* @__PURE__ */ new Map([
       [base64Charset, base64],
-      [base64urlCharset, base64url]
+      [base64urlCharset, base64url2]
     ]);
     exactPattern = (p) => exactPatterns.get(p) ?? p;
     stringProcessor = (schema, ctx, _json, _params) => {
@@ -17507,7 +17507,7 @@ __export(schemas_exports2, {
   any: () => any,
   array: () => array,
   base64: () => base642,
-  base64url: () => base64url2,
+  base64url: () => base64url3,
   bigint: () => bigint2,
   boolean: () => boolean2,
   catch: () => _catch2,
@@ -17574,7 +17574,7 @@ __export(schemas_exports2, {
   preprocess: () => preprocess,
   promise: () => promise,
   readonly: () => readonly,
-  record: () => record,
+  record: () => record2,
   refine: () => refine,
   set: () => set,
   strictObject: () => strictObject,
@@ -17680,7 +17680,7 @@ function cidrv62(params) {
 function base642(params) {
   return _base64(ZodBase64, params);
 }
-function base64url2(params) {
+function base64url3(params) {
   return _base64url(ZodBase64URL, params);
 }
 function e1642(params) {
@@ -17841,7 +17841,7 @@ function tuple(items, _paramsOrRest, _params) {
     ...util_exports.normalizeParams(params)
   });
 }
-function record(keyType, valueType, params) {
+function record2(keyType, valueType, params) {
   if (!valueType || !valueType._zod) {
     return new ZodRecord({
       type: "record",
@@ -18083,7 +18083,7 @@ function _instanceof(cls, params = {}) {
 }
 function json(params) {
   const jsonSchema = lazy(() => {
-    return union([string2(params), number2(), boolean2(), _null3(), array(jsonSchema), record(string2(), jsonSchema)]);
+    return union([string2(params), number2(), boolean2(), _null3(), array(jsonSchema), record2(string2(), jsonSchema)]);
   });
   return jsonSchema;
 }
@@ -19120,7 +19120,7 @@ __export(iso_exports, {
   date: () => date3,
   datetime: () => datetime2,
   duration: () => duration2,
-  time: () => time2
+  time: () => time3
 });
 function datetime2(params) {
   return _isoDateTime(ZodISODateTime, params);
@@ -19128,7 +19128,7 @@ function datetime2(params) {
 function date3(params) {
   return _isoDate(ZodISODate, params);
 }
-function time2(params) {
+function time3(params) {
   return _isoTime(ZodISOTime, params);
 }
 function duration2(params) {
@@ -20230,7 +20230,7 @@ __export(external_exports, {
   any: () => any,
   array: () => array,
   base64: () => base642,
-  base64url: () => base64url2,
+  base64url: () => base64url3,
   bigint: () => bigint2,
   boolean: () => boolean2,
   catch: () => _catch2,
@@ -20343,7 +20343,7 @@ __export(external_exports, {
   properties: () => _properties,
   property: () => _property,
   readonly: () => readonly,
-  record: () => record,
+  record: () => record2,
   refine: () => refine,
   regex: () => _regex,
   regexes: () => regexes_exports,
@@ -21278,7 +21278,7 @@ var init_actions = __esm({
       effect: external_exports.enum(["create", "delete"])
     });
     actionSpecSchema = external_exports.object({
-      id: external_exports.string().min(1).max(160).regex(/^[a-z0-9_.:-]+$/).refine((id) => !id.includes(":") && !/\s/.test(id), {
+      id: external_exports.string().min(1).max(160).regex(/^[a-z0-9_.:-]+$/).refine((id2) => !id2.includes(":") && !/\s/.test(id2), {
         message: 'action id must not contain ":" or whitespace; ":" is the permission subject:verb separator'
       }),
       title: external_exports.string().min(1).max(160).optional(),
@@ -21299,7 +21299,7 @@ function resolveDefaultBackendId(backends) {
     return { defaultId: null, ambiguous: false };
   if (ids.length === 1)
     return { defaultId: ids[0], ambiguous: false };
-  const explicit = ids.filter((id) => backends[id]?.default === true);
+  const explicit = ids.filter((id2) => backends[id2]?.default === true);
   if (explicit.length === 1) {
     return { defaultId: explicit[0], ambiguous: false };
   }
@@ -21483,7 +21483,7 @@ var init_routes_layer = __esm({
       inheritDefaultMeters: external_exports.boolean().optional(),
       /** Optional explicit action id. When absent, the stable route identity is
        *  derived from canonical method + path. */
-      action: external_exports.string().min(1).max(160).regex(/^[a-z0-9_.:-]+$/).refine((id) => !id.includes(":") && !/\s/.test(id), {
+      action: external_exports.string().min(1).max(160).regex(/^[a-z0-9_.:-]+$/).refine((id2) => !id2.includes(":") && !/\s/.test(id2), {
         message: 'action id must not contain ":" or whitespace; ":" is the permission subject:verb separator'
       }).optional(),
       /** Repo-owned custom permissions — stamped by the SDK when this route is a
@@ -22010,6 +22010,68 @@ var SECRET_KEY_ENV = "FS_SECRET_KEY";
 var BACKEND_ENV = "FS_BACKEND";
 var ENVIRONMENT_ENV = "FS_ENVIRONMENT";
 var WEBHOOK_PATH = "/_fs/webhooks";
+var PRODUCT_EVENTS_VERSION = 1;
+var PRODUCT_EVENT_LIMITS = {
+  inBandCount: 20,
+  inBandBytes: 8 * 1024,
+  batchCount: 500,
+  batchBytes: 256 * 1024,
+  nameChars: 64,
+  propertyKeyChars: 128,
+  propertyStringChars: 256,
+  propertiesBytes: 2 * 1024
+};
+var ProductEventErrorCode = {
+  INVALID_EVENT_ID: "invalid_event_id",
+  INVALID_EVENT_NAME: "invalid_event_name",
+  INVALID_EVENT_PROPERTY: "invalid_event_property",
+  INVALID_EVENT_TIME: "invalid_event_time",
+  TOO_MANY_EVENTS: "too_many_events",
+  EVENTS_TOO_LARGE: "events_too_large",
+  MISSING_CUSTOMER: "missing_customer",
+  INVALID_SIGNATURE: "invalid_signature",
+  INVALID_BATCH: "invalid_batch"
+};
+var PRODUCT_EVENTS_SIGNING_DOMAIN = "farthershore:product-events:v1\n";
+var PRODUCT_EVENTS_SIGNED_WINDOW_MS = (60 + 5) * 1e3;
+var PRODUCT_EVENT_ID_DOMAIN = "farthershore:product-event-id:v1\n";
+var PRODUCT_EVENTS_HTTP = {
+  path: "/v1/events",
+  method: "POST",
+  keyId: "x-fs-events-key-id",
+  contentType: "content-type",
+  json: "application/json",
+  signature: "x-fs-events-signature"
+};
+var PRODUCT_EVENT_BASE32 = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+var PRODUCT_COSTS_VERSION = 1;
+var PRODUCT_COST_LIMITS = {
+  inBandCount: 20,
+  inBandBytes: 4096,
+  batchCount: 500,
+  batchBytes: 256 * 1024,
+  categoryChars: 64,
+  providerChars: 128,
+  modelChars: 128,
+  quantityKeyChars: 64,
+  quantityCount: 4,
+  requestIdChars: 128
+};
+var ProductCostErrorCode = {
+  INVALID_SIGNATURE: "invalid_signature",
+  INVALID_COST_CATEGORY: "invalid_cost_category",
+  INVALID_COST_QUANTITY: "invalid_cost_quantity",
+  INVALID_COST_AMOUNT: "invalid_cost_amount",
+  INVALID_COST_CURRENCY: "invalid_cost_currency",
+  TOO_MANY_COSTS: "too_many_costs",
+  COSTS_TOO_LARGE: "costs_too_large",
+  INVALID_COST_ID: "invalid_event_id",
+  INVALID_COST_TIME: "invalid_event_time",
+  MISSING_CUSTOMER: "missing_customer",
+  INVALID_BATCH: "invalid_batch"
+};
+var PRODUCT_COST_ID_DOMAIN = "farthershore:product-cost-id:v1\n";
+var MAX_USAGE_MEASUREMENTS = 50;
 
 // src/generated/runtime-contract.ts
 var RUNTIME_ERROR_CODES = {
@@ -22254,6 +22316,7 @@ var RESPONSE_METERING_TOKEN_CONTRACT = {
   presentation: RESPONSE_METERING_HEADER_NAMES.token,
   storage: "sha256-hash-only"
 };
+var RUNTIME_CLOCK_SKEW_SECONDS = 5;
 var RUNTIME_ERROR_CODES2 = {
   missingSignature: "missing_signature",
   malformedSignature: "malformed_signature",
@@ -22292,8 +22355,8 @@ var STREAMING_EXEMPT_CONTENT_TYPES = [
 ];
 var STREAMING_EXEMPT_CONTENT_TYPE_SET2 = new Set(STREAMING_EXEMPT_CONTENT_TYPES);
 async function hashBody(body) {
-  const bytes = new Uint8Array(body);
-  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  const bytes4 = new Uint8Array(body);
+  const digest = await crypto.subtle.digest("SHA-256", bytes4);
   return toHex(new Uint8Array(digest));
 }
 function hashContextToken(token2) {
@@ -22303,9 +22366,9 @@ var CONTEXT_HEADER_PREFIX = "fsctx.";
 var CONTEXT_HEADER_SUFFIX = ".v1";
 var MAX_CONTEXT_HEADER_LENGTH = 16 * 1024;
 function encodeBase64urlJson(value) {
-  const bytes = new TextEncoder().encode(JSON.stringify(value));
+  const bytes4 = new TextEncoder().encode(JSON.stringify(value));
   let binary = "";
-  for (const byte of bytes)
+  for (const byte of bytes4)
     binary += String.fromCharCode(byte);
   return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
@@ -22315,10 +22378,10 @@ function decodeBase64urlJson(segment) {
   try {
     const padded = segment.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - segment.length % 4) % 4);
     const binary = atob(padded);
-    const bytes = new Uint8Array(binary.length);
+    const bytes4 = new Uint8Array(binary.length);
     for (let i = 0; i < binary.length; i += 1)
-      bytes[i] = binary.charCodeAt(i);
-    const parsed = JSON.parse(new TextDecoder().decode(bytes));
+      bytes4[i] = binary.charCodeAt(i);
+    const parsed = JSON.parse(new TextDecoder().decode(bytes4));
     return parsed !== null && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : null;
   } catch {
     return null;
@@ -22333,11 +22396,75 @@ function decodeContextHeader(value) {
   }
   return decodeBase64urlJson(value.slice(CONTEXT_HEADER_PREFIX.length, value.length - CONTEXT_HEADER_SUFFIX.length));
 }
-function toHex(bytes) {
+var ED25519_ALGORITHM = "Ed25519";
+var ED25519_SEED_PKCS8_PREFIX = new Uint8Array([
+  48,
+  46,
+  2,
+  1,
+  0,
+  48,
+  5,
+  6,
+  3,
+  43,
+  101,
+  112,
+  4,
+  34,
+  4,
+  32
+]);
+async function importEd25519Seed(seed, extractable = false) {
+  if (seed.length !== 32)
+    throw new Error("Ed25519 seed must be 32 bytes");
+  const pkcs8 = new Uint8Array(ED25519_SEED_PKCS8_PREFIX.length + seed.length);
+  pkcs8.set(ED25519_SEED_PKCS8_PREFIX);
+  pkcs8.set(seed, ED25519_SEED_PKCS8_PREFIX.length);
+  return crypto.subtle.importKey("pkcs8", pkcs8, ED25519_ALGORITHM, extractable, ["sign"]);
+}
+async function deriveUsageSigningKey(secret) {
+  const input2 = new TextEncoder().encode(secret);
+  const material = await crypto.subtle.importKey("raw", input2, "HKDF", false, [
+    "deriveBits"
+  ]);
+  const usageSigningSeed = new Uint8Array(await crypto.subtle.deriveBits({
+    name: "HKDF",
+    hash: "SHA-256",
+    salt: new Uint8Array(0),
+    info: new TextEncoder().encode("fs-usage-signing-v1")
+  }, material, 256));
+  const privateKey = await importEd25519Seed(usageSigningSeed, true);
+  const jwk = await crypto.subtle.exportKey("jwk", privateKey);
+  if (!jwk.x)
+    throw new Error("Ed25519 public key missing");
+  return {
+    usageSigningSeed,
+    usageSigningPublicKey: jwk.x,
+    keyId: toHex(new Uint8Array(await crypto.subtle.digest("SHA-256", input2)))
+  };
+}
+async function importEd25519PublicKey(jwk) {
+  return crypto.subtle.importKey("jwk", { ...jwk, alg: void 0 }, { name: ED25519_ALGORITHM }, false, ["verify"]);
+}
+async function verifyCanonicalSignature(canonical, signatureB64Url, publicJwk) {
+  const key2 = await importEd25519PublicKey(publicJwk);
+  return crypto.subtle.verify(ED25519_ALGORITHM, key2, base64UrlDecode(signatureB64Url), new TextEncoder().encode(canonical));
+}
+function toHex(bytes4) {
   let out = "";
-  for (const b of bytes)
+  for (const b of bytes4)
     out += b.toString(16).padStart(2, "0");
   return out;
+}
+function base64UrlDecode(value) {
+  const base643 = value.replace(/-/g, "+").replace(/_/g, "/");
+  const padded = base643.padEnd(base643.length + (4 - base643.length % 4) % 4, "=");
+  const binary = atob(padded);
+  const bytes4 = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1)
+    bytes4[i] = binary.charCodeAt(i);
+  return bytes4.buffer.slice(bytes4.byteOffset, bytes4.byteOffset + bytes4.byteLength);
 }
 
 // ../contracts/dist/request-signing-v2.js
@@ -22373,9 +22500,9 @@ var HEX_64 = /^[0-9a-f]{64}$/;
 var KID = /^[A-Za-z0-9._-]{1,64}$/;
 var B64URL = /^[A-Za-z0-9_-]+$/;
 var ED25519 = "Ed25519";
-function b64urlEncode(bytes) {
+function b64urlEncode(bytes4) {
   let binary = "";
-  for (const byte of bytes)
+  for (const byte of bytes4)
     binary += String.fromCharCode(byte);
   return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
@@ -22393,9 +22520,9 @@ function b64urlDecode(text) {
     return null;
   }
 }
-function toHex2(bytes) {
+function toHex2(bytes4) {
   let out = "";
-  for (const byte of bytes)
+  for (const byte of bytes4)
     out += byte.toString(16).padStart(2, "0");
   return out;
 }
@@ -22803,6 +22930,8 @@ async function checkWebhookV2(input2) {
   if (result.ok) return { ok: true };
   return { ok: false, code: result.code };
 }
+var deriveUsageSigningKey2 = deriveUsageSigningKey;
+var verifyWithUsageKey = verifyCanonicalSignature;
 
 // src/testing/signers.ts
 var TEST_KID = "fs-runtime-test-2026";
@@ -22848,14 +22977,14 @@ async function makeSignedRequest(spec = {}) {
   } else if (body && body.byteLength > 0) {
     bodyHash = await hashBody2(body);
   }
-  const timestamp2 = spec.timestamp ?? Math.floor(Date.now() / 1e3);
+  const timestamp3 = spec.timestamp ?? Math.floor(Date.now() / 1e3);
   const claim2 = {
     method,
     path,
     query,
     bodyHash,
     requestId: spec.requestId ?? `req_${cryptoRandom()}`,
-    timestamp: timestamp2,
+    timestamp: timestamp3,
     businessId: spec.businessId ?? "biz_test",
     backendId: spec.backendId ?? "be_test",
     environmentId: spec.environmentId ?? "",
@@ -22874,7 +23003,7 @@ async function makeSignedRequest(spec = {}) {
     publicJwk: privateJwk,
     rootPrivateJwk: spec.rootPrivateJwk ?? signer?.rootPrivateJwk ?? TEST_ROOT_PRIVATE_JWK,
     rootKid: spec.rootKid ?? signer?.root.kid ?? TEST_ROOT_KID,
-    timestamp: timestamp2
+    timestamp: timestamp3
   });
   const signature = await signCanonicalStringV22(
     buildCanonicalSigningStringV22(claim2),
@@ -22950,6 +23079,573 @@ function generateDevSignerKeys() {
 }
 function cryptoRandom() {
   return crypto.randomUUID().replace(/-/g, "").slice(0, 16);
+}
+
+// src/core/errors.ts
+var FartherShoreError = class extends Error {
+  code;
+  /** The HTTP status to answer with, or `null` for a non-HTTP code. */
+  status;
+  /** Present only on a self-minted plan-limit denial. */
+  limitDescriptor;
+  /**
+   * Extra scalar fields the adapters merge into the `{ error: <code> }`
+   * answer. `route_unknown` uses it to name the `routeId` that was not
+   * served: the one fact that tells a stale cache from a real denial.
+   */
+  details;
+  constructor(code, message, options = {}) {
+    if (options.cause === void 0) {
+      super(message);
+    } else {
+      super(message, { cause: options.cause });
+    }
+    this.name = "FartherShoreError";
+    this.code = code;
+    if (options.status === void 0) {
+      this.status = null;
+      if (Object.values(ErrorCode).includes(code)) {
+        this.status = statusForCode(code);
+      }
+    } else {
+      this.status = options.status;
+    }
+    if (options.limitDescriptor !== void 0) {
+      this.limitDescriptor = options.limitDescriptor;
+    }
+    if (options.details !== void 0) {
+      this.details = options.details;
+    }
+  }
+};
+var FartherShorePermissionError = class extends FartherShoreError {
+  /** The permission key that was required but not held. */
+  requiredPermission;
+  constructor(requiredPermission, message) {
+    super(
+      ErrorCode.PERMISSION_DENIED,
+      message ?? `missing required permission: ${requiredPermission}`
+    );
+    this.name = "FartherShorePermissionError";
+    this.requiredPermission = requiredPermission;
+  }
+};
+function invalidConfiguration(message) {
+  return new FartherShoreError(ErrorCode.INVALID_CONFIGURATION, message);
+}
+var PUBLIC_ERROR_CODES = new Set(
+  Object.values(ErrorCode)
+);
+function isFartherShoreError(error62) {
+  if (!(error62 instanceof FartherShoreError)) return false;
+  const code = error62.code;
+  return typeof code === "string" && PUBLIC_ERROR_CODES.has(code);
+}
+
+// src/product-analytics-id.ts
+function encodeId(value) {
+  let result = "";
+  for (let i = 0; i < 26; i += 1) {
+    result = PRODUCT_EVENT_BASE32[Number(value & 31n)] + result;
+    value >>= 5n;
+  }
+  return result;
+}
+async function deriveProductAnalyticsId(domain2, name, dedupeKey) {
+  const digest = new Uint8Array(
+    await crypto.subtle.digest(
+      "SHA-256",
+      new TextEncoder().encode(domain2 + JSON.stringify([name, dedupeKey]))
+    )
+  );
+  let value = 0n;
+  for (const byte of digest.slice(0, 16)) value = value << 8n | BigInt(byte);
+  return encodeId(value);
+}
+
+// src/product-event-factory.ts
+var ProductEventError = class extends FartherShoreError {
+  constructor(code, message) {
+    super(code, message);
+    this.name = "ProductEventError";
+  }
+};
+function fail(code, message) {
+  throw new ProductEventError(code, message);
+}
+function productEventBytes(value) {
+  return new TextEncoder().encode(JSON.stringify(value)).length;
+}
+function record(value) {
+  if (typeof value !== "object" || value === null || Array.isArray(value))
+    return false;
+  const prototype = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
+}
+function exact(value, keys2) {
+  if (Object.keys(value).some((key2) => !keys2.includes(key2)))
+    fail(
+      ProductEventErrorCode.INVALID_BATCH,
+      "Unexpected event field: use only the documented event fields."
+    );
+}
+function time(value) {
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0)
+    fail(
+      ProductEventErrorCode.INVALID_EVENT_TIME,
+      "Event time must be a nonnegative safe integer in epoch milliseconds."
+    );
+}
+function nameValid(name) {
+  if (typeof name !== "string" || name.length > PRODUCT_EVENT_LIMITS.nameChars || !/^[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)*$/.test(name))
+    fail(
+      ProductEventErrorCode.INVALID_EVENT_NAME,
+      `Event name must use lowercase dot-separated names, at most ${PRODUCT_EVENT_LIMITS.nameChars} UTF-16 characters; for example report.exported.`
+    );
+}
+function propertiesValid(value) {
+  if (!record(value))
+    fail(
+      ProductEventErrorCode.INVALID_EVENT_PROPERTY,
+      "Event properties must be a flat object of string, finite number or boolean values."
+    );
+  for (const [key2, item] of Object.entries(value)) {
+    if (!key2 || key2.trim() !== key2 || key2.length > PRODUCT_EVENT_LIMITS.propertyKeyChars)
+      fail(
+        ProductEventErrorCode.INVALID_EVENT_PROPERTY,
+        `Property keys must be trimmed, nonempty and at most ${PRODUCT_EVENT_LIMITS.propertyKeyChars} UTF-16 characters; shorten the key.`
+      );
+    if (typeof item === "string") {
+      if (item.length > PRODUCT_EVENT_LIMITS.propertyStringChars)
+        fail(
+          ProductEventErrorCode.INVALID_EVENT_PROPERTY,
+          `Property strings must be at most ${PRODUCT_EVENT_LIMITS.propertyStringChars} UTF-16 characters; shorten the value.`
+        );
+    } else if (typeof item !== "boolean" && (typeof item !== "number" || !Number.isFinite(item)))
+      fail(
+        ProductEventErrorCode.INVALID_EVENT_PROPERTY,
+        "Event properties accept only strings, finite numbers and booleans; flatten nested values."
+      );
+  }
+  if (productEventBytes(value) > PRODUCT_EVENT_LIMITS.propertiesBytes)
+    fail(
+      ProductEventErrorCode.INVALID_EVENT_PROPERTY,
+      `Event properties exceed ${PRODUCT_EVENT_LIMITS.propertiesBytes} serialized UTF-8 bytes; remove or shorten properties.`
+    );
+}
+function validateProductEvent(value, batch = false) {
+  if (!record(value)) fail(ProductEventErrorCode.INVALID_BATCH, "Each event must be an object.");
+  const keys2 = ["id", "name", "at", "properties"];
+  if (batch) keys2.push("customer");
+  exact(value, keys2);
+  if (typeof value.id !== "string" || !/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(value.id))
+    fail(
+      ProductEventErrorCode.INVALID_EVENT_ID,
+      "Event id must have ULID shape; use track() or events.sign() to generate it."
+    );
+  nameValid(value.name);
+  if (value.at !== void 0) time(value.at);
+  if (value.properties !== void 0) propertiesValid(value.properties);
+  if (batch && (typeof value.customer !== "string" || !value.customer || value.customer.trim() !== value.customer))
+    fail(
+      ProductEventErrorCode.MISSING_CUSTOMER,
+      "Batch events require a nonempty trimmed customer subscriber ID."
+    );
+}
+function validateInBandProductEvents(value) {
+  if (!record(value))
+    fail(ProductEventErrorCode.INVALID_BATCH, "Expected a versioned events envelope.");
+  exact(value, ["eventsVersion", "events"]);
+  if (value.eventsVersion !== PRODUCT_EVENTS_VERSION || !Array.isArray(value.events))
+    fail(ProductEventErrorCode.INVALID_BATCH, "Use eventsVersion 1 and an events array.");
+  validateEventArray(value.events, PRODUCT_EVENT_LIMITS.inBandCount);
+  if (productEventBytes(value.events) > PRODUCT_EVENT_LIMITS.inBandBytes)
+    fail(
+      ProductEventErrorCode.EVENTS_TOO_LARGE,
+      `Response events exceed ${PRODUCT_EVENT_LIMITS.inBandBytes} serialized UTF-8 bytes; send a separate signed batch instead.`
+    );
+}
+function validateEventArray(value, count, batch = false) {
+  if (value.length > count)
+    fail(
+      ProductEventErrorCode.TOO_MANY_EVENTS,
+      `At most ${count} events are allowed; split events into smaller signed batches.`
+    );
+  for (const event of value) validateProductEvent(event, batch);
+}
+async function deriveProductEventId(name, dedupeKey) {
+  nameValid(name);
+  if (typeof dedupeKey !== "string")
+    fail(
+      ProductEventErrorCode.INVALID_EVENT_ID,
+      "dedupeKey must be a string; reuse the same key for retries."
+    );
+  return deriveProductAnalyticsId(PRODUCT_EVENT_ID_DOMAIN, name, dedupeKey);
+}
+function createProductEventFactory() {
+  let lastTime = -1;
+  let random = 0n;
+  return async (name, properties, options = {}) => {
+    nameValid(name);
+    if (properties !== void 0) propertiesValid(properties);
+    const { at: at2, dedupeKey } = options;
+    if (at2 !== void 0) time(at2);
+    const snapshot = properties && { ...properties };
+    let id2;
+    if (dedupeKey !== void 0)
+      id2 = await deriveProductEventId(name, dedupeKey);
+    else {
+      const now = Math.max(Date.now(), lastTime);
+      if (now === lastTime) {
+        random += 1n;
+        if (random >= 1n << 80n)
+          fail(
+            ProductEventErrorCode.INVALID_EVENT_ID,
+            "ULID randomness exhausted in one millisecond; retry after the clock advances."
+          );
+      } else {
+        random = 0n;
+        for (const byte of crypto.getRandomValues(new Uint8Array(10)))
+          random = random << 8n | BigInt(byte);
+      }
+      lastTime = now;
+      id2 = encodeId(BigInt(now) << 80n | random);
+    }
+    const event = { id: id2, name };
+    if (at2 !== void 0) event.at = at2;
+    if (snapshot !== void 0) event.properties = snapshot;
+    return event;
+  };
+}
+
+// src/product-costs.ts
+var ProductCostError = class extends FartherShoreError {
+  constructor(code, message) {
+    super(code, message);
+    this.name = "ProductCostError";
+  }
+};
+function fail2(code, message) {
+  throw new ProductCostError(code, message);
+}
+function categoryValid(value) {
+  if (typeof value !== "string" || value.length > PRODUCT_COST_LIMITS.categoryChars || !/^[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)*$/.test(value))
+    fail2(
+      ProductCostErrorCode.INVALID_COST_CATEGORY,
+      "Cost category must use lowercase dotted segments, at most 64 UTF-16 characters; for example inference.tokens."
+    );
+}
+function validateProductCost(value, batch = false) {
+  if (!record(value)) fail2(ProductCostErrorCode.INVALID_BATCH, "Each cost must be an object.");
+  const keys2 = [
+    "id",
+    "category",
+    "provider",
+    "model",
+    "quantities",
+    "amount",
+    "currency",
+    "at"
+  ];
+  if (batch) keys2.push("customer", "requestId");
+  if (Object.keys(value).some((key2) => !keys2.includes(key2)))
+    fail2(ProductCostErrorCode.INVALID_BATCH, "Use only the documented cost fields.");
+  if (typeof value.id !== "string" || !/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(value.id))
+    fail2(
+      ProductCostErrorCode.INVALID_COST_ID,
+      "Cost id must have ULID shape; use cost() or events.sign() to generate it."
+    );
+  categoryValid(value.category);
+  for (const key2 of ["provider", "model"]) {
+    const item = value[key2];
+    if (item !== void 0 && (typeof item !== "string" || !item || item.trim() !== item || item.length > PRODUCT_COST_LIMITS.providerChars))
+      fail2(
+        ProductCostErrorCode.INVALID_BATCH,
+        "Cost provider and model must be nonempty trimmed strings, at most 128 UTF-16 characters."
+      );
+  }
+  if (value.at !== void 0 && (typeof value.at !== "number" || !Number.isSafeInteger(value.at) || value.at < 0))
+    fail2(
+      ProductCostErrorCode.INVALID_COST_TIME,
+      "Cost time must be a nonnegative safe integer in epoch milliseconds."
+    );
+  if (value.quantities !== void 0) {
+    if (!record(value.quantities) || Object.keys(value.quantities).length < 1 || Object.keys(value.quantities).length > PRODUCT_COST_LIMITS.quantityCount)
+      fail2(
+        ProductCostErrorCode.INVALID_COST_QUANTITY,
+        "Supply one to four named cost quantities."
+      );
+    for (const [key2, item] of Object.entries(value.quantities))
+      if (key2.length > PRODUCT_COST_LIMITS.quantityKeyChars || !/^[a-z][a-z0-9_]*$/.test(key2) || typeof item !== "number" || !Number.isFinite(item) || item < 0)
+        fail2(
+          ProductCostErrorCode.INVALID_COST_QUANTITY,
+          "Cost quantities require lowercase snake_case keys and finite nonnegative values."
+        );
+  }
+  if (value.amount !== void 0) {
+    if (typeof value.amount !== "string")
+      fail2(ProductCostErrorCode.INVALID_COST_AMOUNT, "Cost amount must be a decimal string.");
+    costAmountMicros(value.amount);
+  }
+  if (value.amount === void 0 !== (value.currency === void 0) || value.currency !== void 0 && (typeof value.currency !== "string" || !/^[A-Z]{3}$/.test(value.currency)))
+    fail2(
+      ProductCostErrorCode.INVALID_COST_CURRENCY,
+      "Supply a three-letter uppercase currency exactly when supplying an amount."
+    );
+  if (value.amount === void 0 && value.quantities === void 0)
+    fail2(
+      ProductCostErrorCode.INVALID_COST_QUANTITY,
+      "Supply quantities, an amount with currency, or both."
+    );
+  if (batch && (typeof value.customer !== "string" || !value.customer || value.customer.trim() !== value.customer))
+    fail2(
+      ProductCostErrorCode.MISSING_CUSTOMER,
+      "Batch costs require a nonempty trimmed customer subscriber ID."
+    );
+  if (batch && value.requestId !== void 0 && (typeof value.requestId !== "string" || value.requestId.length > PRODUCT_COST_LIMITS.requestIdChars))
+    fail2(
+      ProductCostErrorCode.INVALID_BATCH,
+      "Cost requestId must be a string of at most 128 UTF-16 characters."
+    );
+}
+function validateCostArray(value, count, batch = false) {
+  if (!Array.isArray(value)) fail2(ProductCostErrorCode.INVALID_BATCH, "Supply a costs array.");
+  if (value.length > count)
+    fail2(
+      ProductCostErrorCode.TOO_MANY_COSTS,
+      `At most ${count} costs are allowed; split costs into smaller signed batches.`
+    );
+  for (const cost of value) validateProductCost(cost, batch);
+}
+function validateInBandProductCosts(value) {
+  if (value.costsVersion !== PRODUCT_COSTS_VERSION)
+    fail2(ProductCostErrorCode.INVALID_BATCH, "Use costsVersion 1.");
+  validateCostArray(value.costs, PRODUCT_COST_LIMITS.inBandCount);
+  if (productEventBytes(value.costs) > PRODUCT_COST_LIMITS.inBandBytes)
+    fail2(
+      ProductCostErrorCode.COSTS_TOO_LARGE,
+      `Response costs exceed ${PRODUCT_COST_LIMITS.inBandBytes} serialized UTF-8 bytes; send a separate signed batch instead.`
+    );
+}
+async function deriveProductCostId(category, dedupeKey) {
+  categoryValid(category);
+  if (typeof dedupeKey !== "string")
+    fail2(
+      ProductCostErrorCode.INVALID_COST_ID,
+      "dedupeKey must be a string; reuse the same key for retries."
+    );
+  return deriveProductAnalyticsId(PRODUCT_COST_ID_DOMAIN, category, dedupeKey);
+}
+function createProductCostFactory() {
+  const create = createProductEventFactory();
+  return async (category, options) => {
+    categoryValid(category);
+    if (!record(options) || Object.keys(options).some(
+      (key2) => ![
+        "provider",
+        "model",
+        "quantities",
+        "amount",
+        "currency",
+        "at",
+        "dedupeKey"
+      ].includes(key2)
+    ))
+      fail2(ProductCostErrorCode.INVALID_BATCH, "Supply the documented cost options.");
+    const { dedupeKey, ...fields } = options;
+    const cost = {
+      id: "00000000000000000000000000",
+      category,
+      ...fields
+    };
+    validateProductCost(cost);
+    if (fields.quantities !== void 0)
+      cost.quantities = { ...fields.quantities };
+    if (dedupeKey !== void 0)
+      cost.id = await deriveProductCostId(category, dedupeKey);
+    else cost.id = (await create(category)).id;
+    return cost;
+  };
+}
+function costAmountMicros(amount3) {
+  if (!/^(0|[1-9][0-9]*)(\.[0-9]{1,6})?$/.test(amount3))
+    fail2(
+      ProductCostErrorCode.INVALID_COST_AMOUNT,
+      "Supply a nonnegative decimal with at most six fractional digits."
+    );
+  const [whole, fraction = ""] = amount3.split(".");
+  const micros = BigInt(whole) * 1000000n + BigInt(fraction.padEnd(6, "0"));
+  if (micros > BigInt(Number.MAX_SAFE_INTEGER))
+    fail2(
+      ProductCostErrorCode.INVALID_COST_AMOUNT,
+      "Cost amount in micros must fit in a safe integer."
+    );
+  return Number(micros);
+}
+
+// src/product-events.ts
+function validateProductEventsBatch(value) {
+  if (!record(value))
+    fail(ProductEventErrorCode.INVALID_BATCH, "Expected a versioned batch object.");
+  exact(value, [
+    "eventsVersion",
+    "events",
+    "issuedAt",
+    "costs",
+    "costsVersion"
+  ]);
+  if (value.costs === void 0 !== (value.costsVersion === void 0))
+    fail(ProductEventErrorCode.INVALID_BATCH, "Supply costs and costsVersion together.");
+  if (value.costs !== void 0) {
+    if (value.costsVersion !== PRODUCT_COSTS_VERSION)
+      fail(ProductEventErrorCode.INVALID_BATCH, "Use costsVersion 1.");
+    validateCostArray(value.costs, PRODUCT_COST_LIMITS.batchCount, true);
+  }
+  if (value.eventsVersion !== PRODUCT_EVENTS_VERSION || !Array.isArray(value.events))
+    fail(ProductEventErrorCode.INVALID_BATCH, "Use eventsVersion 1 and an events array.");
+  time(value.issuedAt);
+  validateEventArray(value.events, PRODUCT_EVENT_LIMITS.batchCount, true);
+  if (productEventBytes(value) > PRODUCT_EVENT_LIMITS.batchBytes)
+    fail(
+      ProductEventErrorCode.EVENTS_TOO_LARGE,
+      `Batch exceeds ${PRODUCT_EVENT_LIMITS.batchBytes} serialized UTF-8 bytes; split it into smaller batches.`
+    );
+}
+async function verifyProductEventsBody(body, headers, secretKey, now = Date.now()) {
+  const key2 = await deriveUsageSigningKey2(secretKey);
+  const signature = headers.get(PRODUCT_EVENTS_HTTP.signature);
+  if (headers.get(PRODUCT_EVENTS_HTTP.keyId) !== key2.keyId || !signature || !/^[A-Za-z0-9_-]{85}[AQgw]$/.test(signature) || headers.get(PRODUCT_EVENTS_HTTP.contentType) !== PRODUCT_EVENTS_HTTP.json)
+    fail(
+      ProductEventErrorCode.INVALID_SIGNATURE,
+      "Event batch requires its signing credential and signature headers."
+    );
+  if (!await verifyWithUsageKey(
+    PRODUCT_EVENTS_SIGNING_DOMAIN + body,
+    signature,
+    { kty: "OKP", crv: "Ed25519", x: key2.usageSigningPublicKey }
+  ))
+    fail(
+      ProductEventErrorCode.INVALID_SIGNATURE,
+      "Event signature does not match the exact body bytes."
+    );
+  const parsed = JSON.parse(body);
+  validateProductEventsBatch(parsed);
+  if (!Number.isSafeInteger(now) || Math.abs(now - parsed.issuedAt) > PRODUCT_EVENTS_SIGNED_WINDOW_MS)
+    fail(
+      ProductEventErrorCode.INVALID_SIGNATURE,
+      "Event batch expired; sign a fresh batch with the same event IDs."
+    );
+  return parsed;
+}
+
+// src/core/safe-warn.ts
+function safeWarn(emit) {
+  try {
+    const result = emit();
+    if (isThenable(result)) {
+      Promise.resolve(result).catch(() => {
+      });
+    }
+  } catch {
+  }
+}
+function isThenable(value) {
+  return (typeof value === "object" || typeof value === "function") && value !== null && typeof value.then === "function";
+}
+
+// src/core/logger.ts
+var consoleLogger = {
+  warn(message, fields) {
+    if (fields === void 0) {
+      console.warn(message);
+      return;
+    }
+    console.warn(message, fields);
+  }
+};
+
+// src/response-metering.ts
+var RESPONSE_METERING_HEADERS = RUNTIME_RESPONSE_METERING_CONTRACT.headers;
+var devMeteringHooks = null;
+function __setDevMeteringHooks(hooks) {
+  devMeteringHooks = hooks;
+}
+var METERING_PAYLOAD_HEADER = RESPONSE_METERING_HEADERS.payload;
+var METERING_SIGNATURE_HEADER = RESPONSE_METERING_HEADERS.signature;
+var METERING_TOKEN_HEADER = RESPONSE_METERING_HEADERS.token;
+var MeteringError = class extends FartherShoreError {
+  constructor(code, message) {
+    super(code, message);
+    this.name = "MeteringError";
+  }
+};
+async function computeMeteringHeaders(payload, options = {}) {
+  try {
+    const token2 = resolveTokenSoft(options);
+    if (!token2) {
+      skip(`${SECRET_KEY_ENV} is not set`, options);
+      return {};
+    }
+    const json3 = JSON.stringify(payload).replace(
+      /[\u007f-\uffff]/g,
+      (character) => "\\u" + character.charCodeAt(0).toString(16).padStart(4, "0")
+    );
+    const signature = await signPayload(json3, token2);
+    devMeteringHooks?.record?.(payload, options.requestId);
+    return {
+      [METERING_PAYLOAD_HEADER]: json3,
+      [METERING_SIGNATURE_HEADER]: signature,
+      [METERING_TOKEN_HEADER]: token2
+    };
+  } catch (error62) {
+    skip(errorMessage(error62), options);
+    return {};
+  }
+}
+function skip(reason, options) {
+  if (options.onSkip) {
+    safeWarn(() => options.onSkip?.(reason));
+  } else {
+    safeWarn(
+      () => (options.logger ?? consoleLogger).warn(
+        `metering headers skipped: ${reason}`
+      )
+    );
+  }
+  safeWarn(() => devMeteringHooks?.onSkip?.(reason, options.requestId));
+}
+function resolveTokenSoft(options) {
+  return options.token ?? options.env?.[SECRET_KEY_ENV] ?? processEnv(SECRET_KEY_ENV) ?? devMeteringHooks?.fallbackToken?.();
+}
+function processEnv(key2) {
+  const maybeProcess = globalThis.process;
+  return maybeProcess?.env?.[key2];
+}
+async function signPayload(payload, token2) {
+  const key2 = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(token2),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"]
+  );
+  const signature = await crypto.subtle.sign("HMAC", key2, bytesOf(payload));
+  return base64url(new Uint8Array(signature));
+}
+function bytesOf(payload) {
+  if (typeof payload === "string") return new TextEncoder().encode(payload);
+  return new Uint8Array(payload);
+}
+function errorMessage(error62) {
+  if (error62 instanceof Error) return error62.message;
+  return String(error62);
+}
+function base64url(bytes4) {
+  let binary = "";
+  for (const byte of bytes4) {
+    binary += String.fromCharCode(byte);
+  }
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
 // src/testing/devGateway.ts
@@ -23424,7 +24120,8 @@ var tenantConfigSchema = external_exports.object({
   // business. Classification for logs only. MUST be listed here or Zod's
   // key-stripping discards it; `.catch` drops an unreadable label instead of
   // refusing the tenant (a classification field never fails serving).
-  testLabel: tenantTestLabelSchema
+  testLabel: tenantTestLabelSchema,
+  analyticsLakeExcluded: external_exports.boolean().optional()
 }).superRefine((tenant, ctx) => {
   const backendIds = tenant.backends.map((backend) => backend.id);
   if (new Set(backendIds).size !== backendIds.length) {
@@ -24499,8 +25196,8 @@ var envelopeBodySchema = external_exports.discriminatedUnion("kind", [
     value: external_exports.string().max(MAX_FRONTEND_INTEGRATION_BODY_BYTES)
   }).strict()
 ]).superRefine((body, ctx) => {
-  const bytes = body.kind === "json" ? serializedJsonUtf8Bytes(body.value) : utf8ByteLength(body.value);
-  if (bytes === null || bytes > MAX_FRONTEND_INTEGRATION_BODY_BYTES) {
+  const bytes4 = body.kind === "json" ? serializedJsonUtf8Bytes(body.value) : utf8ByteLength(body.value);
+  if (bytes4 === null || bytes4 > MAX_FRONTEND_INTEGRATION_BODY_BYTES) {
     ctx.addIssue({
       code: "custom",
       message: "Request body exceeds the UTF-8 byte limit"
@@ -27421,10 +28118,9 @@ var SERVICE_JWT_SCOPE = {
   hostedUsageWrite: "hosted-usage:write",
   /** Build API -> Core plaintext frontend build variable read. */
   buildFrontendSecretsRead: "build:frontend-secrets:read",
-  // Core and agent-runner -> analytics-worker. This grants access to the
-  // closed query DSL only; tenant scope is carried separately in signed
-  // analytics:business:* claims (core) or resolved through ANALYTICS_SCOPE
-  // for an analytics:principal:* agent identity.
+  // Core -> analytics-worker. This grants access to the closed query DSL
+  // only; tenant scope is carried separately in signed analytics:business:*
+  // claims.
   analyticsQuery: "analytics:query",
   // Release automation -> Core's immutable Manifest reader attestation. This
   // identity cannot inherit fs-admin's broad economic/admin authority.
@@ -27520,301 +28216,8 @@ var interactionDecisionSchema = external_exports.object({
 // ../contracts/dist/analytics.js
 init_traffic_class();
 
-// ../contracts/dist/commerce/releases.js
+// ../contracts/dist/commerce/served-identity.js
 init_zod();
-import { createHash } from "node:crypto";
-init_meter_names();
-
-// ../contracts/dist/plans/spec/subscriber-change-policy.js
-init_zod();
-var subscriberChangeActionSchema = external_exports.enum(["immediate", "period_end"]);
-var subscriberChangePolicySchema = external_exports.object({
-  default: subscriberChangeActionSchema.default("period_end"),
-  when: external_exports.object({
-    price_increase: subscriberChangeActionSchema.optional(),
-    price_decrease: subscriberChangeActionSchema.optional(),
-    route_grant_added: subscriberChangeActionSchema.optional(),
-    route_grant_removed: subscriberChangeActionSchema.optional(),
-    limit_increased: subscriberChangeActionSchema.optional(),
-    limit_reduced: subscriberChangeActionSchema.optional(),
-    credit_increased: subscriberChangeActionSchema.optional(),
-    credit_reduced: subscriberChangeActionSchema.optional(),
-    rating_changed: subscriberChangeActionSchema.optional()
-  }).strict().default({
-    price_increase: "period_end",
-    price_decrease: "immediate",
-    route_grant_added: "immediate",
-    route_grant_removed: "period_end",
-    limit_increased: "immediate",
-    limit_reduced: "period_end",
-    credit_increased: "immediate",
-    credit_reduced: "period_end",
-    rating_changed: "period_end"
-  }),
-  allowImmediatePriceIncrease: external_exports.boolean().default(false),
-  allowImmediateEntitlementReduction: external_exports.boolean().default(false)
-}).strict().superRefine((policy, ctx) => {
-  if ((policy.when.price_increase ?? policy.default) === "immediate" && !policy.allowImmediatePriceIncrease) {
-    ctx.addIssue({
-      code: "custom",
-      path: ["when", "price_increase"],
-      message: "price_increase cannot switch immediately without allowImmediatePriceIncrease: true"
-    });
-  }
-  for (const key2 of [
-    "route_grant_removed",
-    "limit_reduced",
-    "credit_reduced"
-  ]) {
-    if ((policy.when[key2] ?? policy.default) === "immediate" && !policy.allowImmediateEntitlementReduction) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["when", key2],
-        message: `${key2} cannot switch immediately without allowImmediateEntitlementReduction: true`
-      });
-    }
-  }
-});
-var DEFAULT_SUBSCRIBER_CHANGE_POLICY = subscriberChangePolicySchema.parse({});
-
-// ../contracts/dist/commerce/releases.js
-var commercialArtifactKindSchema = external_exports.enum([
-  "compiled_plan_set",
-  "entitlement",
-  "routes",
-  "route_grants",
-  "frontend_integrations",
-  "measurement_schema",
-  "admission_descriptor",
-  "commercial_policy",
-  "rating_context"
-]);
-var commercialArtifactRefSchema = external_exports.object({
-  kind: commercialArtifactKindSchema,
-  schemaVersion: external_exports.number().int().positive(),
-  contentHash: sha256HashSchema
-}).strict();
-function artifactRefOf(kind) {
-  return external_exports.object({
-    kind: external_exports.literal(kind),
-    schemaVersion: external_exports.number().int().positive(),
-    contentHash: sha256HashSchema
-  }).strict();
-}
-var admissionDescriptorSetRefSchema = external_exports.object({
-  ratingContextVersionId: stableCommerceIdSchema,
-  descriptorSetHash: sha256HashSchema,
-  artifact: artifactRefOf("admission_descriptor"),
-  routeKeys: external_exports.array(servedRouteKeySchema).min(1)
-}).strict().superRefine((value, ctx) => {
-  if (value.descriptorSetHash !== value.artifact.contentHash) {
-    addCommerceIssue(ctx, "descriptorSetHash must equal artifact.contentHash", ["descriptorSetHash"]);
-  }
-  if (!isStrictlySortedUnique(value.routeKeys)) {
-    addCommerceIssue(ctx, "routeKeys must be sorted and unique", [
-      "routeKeys"
-    ]);
-  }
-});
-var compiledPlanReleaseMemberSchema = external_exports.object({
-  compiledPlanId: stableCommerceIdSchema,
-  compiledPlanHash: sha256HashSchema,
-  entitlement: artifactRefOf("entitlement"),
-  routes: artifactRefOf("routes"),
-  routeGrants: artifactRefOf("route_grants"),
-  frontendIntegrations: artifactRefOf("frontend_integrations"),
-  measurementSchema: artifactRefOf("measurement_schema"),
-  admissionDescriptorSets: external_exports.array(admissionDescriptorSetRefSchema),
-  commercialPolicy: artifactRefOf("commercial_policy")
-}).strict().superRefine((value, ctx) => {
-  const contextIds = value.admissionDescriptorSets.map((entry) => entry.ratingContextVersionId);
-  if (!isStrictlySortedUnique(contextIds)) {
-    addCommerceIssue(ctx, "admission descriptor sets must be sorted and unique by rating context", ["admissionDescriptorSets"]);
-  }
-});
-var ratingContextReleaseRefSchema = external_exports.object({
-  ratingContextVersionId: stableCommerceIdSchema,
-  artifact: artifactRefOf("rating_context")
-}).strict();
-var commercialReleaseSubscriberMoveSchema = external_exports.object({
-  policy: subscriberChangePolicySchema.nullable(),
-  applyLimitUpgradesInstantly: external_exports.boolean()
-}).strict();
-var commercialReleaseCommerceSchema = external_exports.record(external_exports.string(), external_exports.unknown());
-var commercialReleaseManifestBodyV1Schema = external_exports.object({
-  schemaVersion: external_exports.literal(1),
-  commerce: commercialReleaseCommerceSchema.optional(),
-  businessId: stableCommerceIdSchema,
-  environmentScope: environmentScopeSchema,
-  compiledPlanSet: external_exports.object({
-    compiledPlanSetId: compiledPlanSetIdSchema,
-    artifact: artifactRefOf("compiled_plan_set"),
-    members: external_exports.array(compiledPlanReleaseMemberSchema).min(1)
-  }).strict(),
-  ratingContexts: external_exports.array(ratingContextReleaseRefSchema),
-  compatibility: external_exports.object({
-    kvKeySchemaVersion: external_exports.number().int().positive(),
-    entitlementSchemaVersion: external_exports.number().int().positive(),
-    usageEventSchemaVersion: external_exports.number().int().positive(),
-    gatewayCommercialSchemaVersion: external_exports.number().int().positive(),
-    ratingEngineVersion: stableCommerceIdSchema
-  }).strict(),
-  subscriberMove: commercialReleaseSubscriberMoveSchema.optional()
-}).strict().superRefine((value, ctx) => {
-  if (value.compiledPlanSet.compiledPlanSetId !== `cps_${value.compiledPlanSet.artifact.contentHash}`) {
-    addCommerceIssue(ctx, "compiledPlanSetId must bind the compiled-plan-set artifact", ["compiledPlanSet", "compiledPlanSetId"]);
-  }
-  const memberIds = value.compiledPlanSet.members.map((member2) => member2.compiledPlanId);
-  if (!isStrictlySortedUnique(memberIds)) {
-    addCommerceIssue(ctx, "compiled plan members must be sorted and unique", [
-      "compiledPlanSet",
-      "members"
-    ]);
-  }
-  const ratingContextIds = value.ratingContexts.map((entry) => entry.ratingContextVersionId);
-  if (!isStrictlySortedUnique(ratingContextIds)) {
-    addCommerceIssue(ctx, "rating contexts must be sorted and unique", [
-      "ratingContexts"
-    ]);
-  }
-  const knownContexts = new Set(ratingContextIds);
-  for (const [memberIndex, member2] of value.compiledPlanSet.members.entries()) {
-    for (const [descriptorIndex, descriptor] of member2.admissionDescriptorSets.entries()) {
-      if (!knownContexts.has(descriptor.ratingContextVersionId)) {
-        addCommerceIssue(ctx, "descriptor references an unknown rating context", [
-          "compiledPlanSet",
-          "members",
-          memberIndex,
-          "admissionDescriptorSets",
-          descriptorIndex,
-          "ratingContextVersionId"
-        ]);
-      }
-    }
-  }
-});
-var COMMERCIAL_RELEASE_MANIFEST_HASH_MISMATCH = "COMMERCIAL_RELEASE_MANIFEST_HASH_MISMATCH";
-var COMMERCIAL_RELEASE_MANIFEST_HASH_DOMAIN = "farthershore:commercial-release-manifest:v1\n";
-function computeCommercialReleaseManifestHash(manifestBody) {
-  const hex3 = createHash("sha256").update(COMMERCIAL_RELEASE_MANIFEST_HASH_DOMAIN, "utf8").update(canonicalize(manifestBody), "utf8").digest("hex");
-  return `sha256_${hex3}`;
-}
-var commercialReleaseVersionSchema = external_exports.object({
-  commercialReleaseVersionId: commercialReleaseVersionIdSchema,
-  manifestHash: sha256HashSchema,
-  manifestBody: commercialReleaseManifestBodyV1Schema
-}).strict().superRefine((value, ctx) => {
-  const computedManifestHash = computeCommercialReleaseManifestHash(value.manifestBody);
-  if (value.manifestHash !== computedManifestHash) {
-    addCommerceIssue(ctx, COMMERCIAL_RELEASE_MANIFEST_HASH_MISMATCH, [
-      "manifestHash"
-    ]);
-  }
-  if (value.commercialReleaseVersionId !== `crv_${value.manifestHash}`) {
-    addCommerceIssue(ctx, "commercial release id must bind the manifest hash", ["commercialReleaseVersionId"]);
-  }
-}).readonly();
-var commercialReleaseActionSchema = external_exports.enum(["PUBLISH", "ROLLBACK"]);
-var MAX_COMMERCIAL_SEQUENCE = BigInt(Number.MAX_SAFE_INTEGER);
-var positiveSequenceDecimalSchema = external_exports.string().regex(/^[1-9][0-9]*$/).superRefine((value, ctx) => {
-  if (/^[1-9][0-9]*$/.test(value) && BigInt(value) > MAX_COMMERCIAL_SEQUENCE) {
-    addCommerceIssue(ctx, "sequenceNumber must not exceed Number.MAX_SAFE_INTEGER");
-  }
-});
-var commercialReleaseGenerationArtifactSchema = external_exports.object({
-  kind: commercialArtifactKindSchema,
-  schemaVersion: external_exports.number().int().positive(),
-  contentHash: sha256HashSchema,
-  payload: external_exports.unknown()
-}).strict();
-var commercialReleaseGenerationCurrentSchema = external_exports.object({
-  sequenceNumber: positiveSequenceDecimalSchema,
-  action: commercialReleaseActionSchema,
-  effectiveAt: commerceTimestampSchema,
-  release: commercialReleaseVersionSchema,
-  artifacts: external_exports.array(commercialReleaseGenerationArtifactSchema)
-}).strict();
-var commercialReleaseGenerationPayloadSchema = external_exports.object({
-  current: commercialReleaseGenerationCurrentSchema.nullable(),
-  /** Exact historical cohorts still referenced by active subscriber S rows. */
-  retained: external_exports.array(commercialReleaseGenerationCurrentSchema)
-}).strict();
-var releaseLogEntrySchema = external_exports.object({
-  id: stableCommerceIdSchema,
-  businessId: stableCommerceIdSchema,
-  environmentScope: environmentScopeSchema,
-  sequenceNumber: positiveSequenceDecimalSchema,
-  action: commercialReleaseActionSchema,
-  fromReleaseVersionId: commercialReleaseVersionIdSchema.nullable(),
-  toReleaseVersionId: commercialReleaseVersionIdSchema,
-  compiledPlanSetId: compiledPlanSetIdSchema,
-  releaseManifestHash: sha256HashSchema,
-  effectiveAt: commerceTimestampSchema,
-  reason: external_exports.string().min(1).max(1024).optional(),
-  actorType: stableCommerceKeySchema,
-  actorId: stableCommerceIdSchema
-}).strict().superRefine((value, ctx) => {
-  if (value.action === "ROLLBACK" && value.fromReleaseVersionId === null) {
-    addCommerceIssue(ctx, "rollback requires fromReleaseVersionId", [
-      "fromReleaseVersionId"
-    ]);
-  }
-  if (value.fromReleaseVersionId !== null && value.fromReleaseVersionId === value.toReleaseVersionId) {
-    addCommerceIssue(ctx, "source and target releases must differ", [
-      "toReleaseVersionId"
-    ]);
-  }
-}).readonly();
-var commercialReleasePointerV1Schema = external_exports.object({
-  pointerSchemaVersion: external_exports.literal(1),
-  businessId: stableCommerceIdSchema,
-  environmentScope: environmentScopeSchema,
-  sequenceNumber: external_exports.number().int().positive().safe(),
-  action: commercialReleaseActionSchema,
-  fromReleaseVersionId: commercialReleaseVersionIdSchema.nullable(),
-  toReleaseVersionId: commercialReleaseVersionIdSchema,
-  compiledPlanSetId: compiledPlanSetIdSchema,
-  releaseManifestHash: sha256HashSchema,
-  releaseLogId: stableCommerceIdSchema
-}).strict();
-var commercialReleasePromotedPointerV1Schema = commercialReleasePointerV1Schema.extend({
-  candidateContentHash: sha256HashSchema
-});
-var commercialReleaseCurrentPointerV1Schema = commercialReleasePromotedPointerV1Schema.extend({
-  promotedContentHash: sha256HashSchema
-});
-var commercialReleaseAbandonmentV1Schema = external_exports.object({
-  pointerSchemaVersion: external_exports.literal(1),
-  businessId: stableCommerceIdSchema,
-  environmentScope: environmentScopeSchema,
-  sequenceNumber: external_exports.number().int().positive().safe(),
-  releaseVersionId: commercialReleaseVersionIdSchema,
-  candidateContentHash: sha256HashSchema,
-  reason: stableCommerceKeySchema
-}).strict();
-var COMMERCIAL_RELEASE_DOCTRINE = Object.freeze({
-  VERIFIED_ACTIVE: "verified-active",
-  VERIFIED_STALE_BOUNDED: "verified-stale-bounded",
-  UNPROVABLE_CLOSED: "unprovable-closed"
-});
-var releaseMembershipSchema = external_exports.object({
-  businessId: stableCommerceIdSchema,
-  environmentScope: environmentScopeSchema,
-  releaseVersionId: commercialReleaseVersionIdSchema,
-  ratingContextVersionId: stableCommerceIdSchema,
-  ratingContextHash: sha256HashSchema,
-  compiledPlanId: stableCommerceIdSchema,
-  routeKey: servedRouteKeySchema,
-  descriptorSetHash: sha256HashSchema,
-  compiledPlanSetId: compiledPlanSetIdSchema,
-  releaseManifestHash: sha256HashSchema,
-  /**
-   * Compile-time DECLARED per-measure unit maxima for this route
-   * (maxOutputUnits, route caps). Informational: reported usage bills as
-   * reported. The gateway's output clamp reads `maxOutputUnits` from them.
-   */
-  declaredBounds: meterNameRecordSchema(external_exports.string().regex(/^[1-9][0-9]*$/), stableCommerceKeySchema).optional()
-}).strict().readonly();
 var commercialSequenceSchema = external_exports.union([
   external_exports.object({
     leaseEpoch: external_exports.number().int().nonnegative().safe(),
@@ -28482,11 +28885,161 @@ var coreUsageIngestSaturatedResponseSchema = external_exports.object({
 // ../contracts/dist/usage-threshold-envelope.js
 init_zod();
 
-// ../contracts/dist/events/stream-record.js
+// ../contracts/dist/events/evidence-record.js
+init_zod();
+var EVENT_EVIDENCE_TYPES = [
+  "usage.recorded",
+  "gateway.request_denied",
+  "usage.archive_checkpoint",
+  "usage.threshold_reached"
+];
+var eventEvidenceTypeSchema = external_exports.enum(EVENT_EVIDENCE_TYPES);
+var eventEvidenceRecordSchema = external_exports.object({
+  event_id: external_exports.string().min(1),
+  type: eventEvidenceTypeSchema,
+  occurred_at: external_exports.string().datetime({ offset: true }),
+  business_id: external_exports.string().min(1).optional(),
+  environment_id: external_exports.string().min(1).optional(),
+  actor_type: external_exports.string().min(1).optional(),
+  actor_id: external_exports.string().min(1).optional(),
+  /**
+   * PROMOTED METRIC. Gateway request latency, in milliseconds, lifted out of
+   * `payload` into its own column.
+   *
+   * It has to be a column: R2 SQL's `json_get_float()` rejects a document
+   * argument over 2000 bytes, and real `usage.recorded` payloads run
+   * 1237–3770 bytes (98.8% of stage rows exceeded the cap). Extracting the
+   * value in SQL therefore fails the WHOLE query — and it fails ONLY when
+   * rows exist, because an empty window never evaluates the function. That
+   * is why the latency widget looked healthy: it returned nulls until there
+   * was something to measure, then 502'd.
+   *
+   * The general rule this encodes: anything the archive has to AGGREGATE
+   * needs a promoted column. `payload` is for whole-row reads (the event
+   * feed), never for `json_get_*` inside an aggregate.
+   *
+   * `float64` rather than an integer type because `approx_percentile_cont`
+   * returns float64 anyway, and every integer millisecond below 2^53 is
+   * exact in a double — so nothing is lost and no cast is needed.
+   */
+  latency_ms: external_exports.number().nonnegative().finite().optional(),
+  payload: external_exports.string().optional(),
+  /**
+   * REQUIRED. See {@link EVENT_EVIDENCE_SCHEMA_VERSION} — the archive is
+   * append-only, so an unversioned row stays unversioned forever.
+   */
+  schema_version: external_exports.number().int().min(1),
+  /**
+   * PROMOTED METRIC. Time spent in the BUILDER'S OWN backend, in
+   * milliseconds — the upstream forward round-trip the gateway already
+   * measures for the `fs-up` Server-Timing segment
+   * (`gateway-worker/src/engine/pipeline/finalize-response.ts`).
+   *
+   * Without it `latency_ms` is unattributable: it is the WHOLE request, so a
+   * slow builder backend reads as a slow platform. Archiving both makes the
+   * split a subtraction — gateway overhead = `latency_ms - upstream_ms`, the
+   * same `fs-gw` the gateway derives — instead of an unanswerable question.
+   *
+   * ABSENT, never 0, when no upstream was hit (denies, 404s, resource-divert;
+   * secret-inject DOES hit an upstream — the builder's third-party provider —
+   * and carries it). A zero would read as "instant upstream" and silently
+   * credit the builder's backend with time it never spent. Same nullability
+   * discipline as `latency_ms`, and `float64` for the same reason.
+   */
+  upstream_ms: external_exports.number().nonnegative().finite().optional()
+}).strict();
+
+// ../contracts/dist/usage-threshold-envelope.js
+var usageThresholdEnvelopeV1Schema = usageCountsEnvelopeV1Schema.extend({
+  payload: eventEvidenceRecordSchema.extend({
+    type: external_exports.literal("usage.threshold_reached"),
+    business_id: external_exports.string().min(1)
+  })
+});
+
+// ../contracts/dist/dlq.js
+init_zod();
+var dlqZodIssueSchema = external_exports.object({
+  path: external_exports.string(),
+  code: external_exports.string(),
+  message: external_exports.string()
+});
+var schemaFailureDlqEntrySchema = external_exports.object({
+  /** Discriminator. fs-dlq-consumer's handler branches on this. */
+  reason: external_exports.literal("schema_validation_failed"),
+  /** ISO 8601 of when the entry was written to the DLQ. */
+  receivedAt: external_exports.string(),
+  /**
+   * The original wire payload, exactly as received from the queue.
+   * Preserved verbatim so the operator-repair CLI can re-validate
+   * after a fix is deployed.
+   */
+  rawPayload: external_exports.unknown(),
+  /** Compact zod issue summary — list of `{path, code, message}` triples. */
+  issues: external_exports.array(dlqZodIssueSchema),
+  /**
+   * Build identifier of the consumer that ran the validation.
+   * Trust-gate convention: MUST start with "fs-usage-consumer/" for
+   * the dlq-consumer to recognize this as a producer-pushed entry.
+   */
+  consumerVersion: external_exports.string().optional(),
+  /**
+   * The CF Queue id of the original message. Lets the operator
+   * correlate to the gateway's `op: queue_publish_failed` log line if
+   * one was emitted.
+   */
+  originalMessageId: external_exports.string().optional()
+});
+
+// ../contracts/dist/webhooks/events.js
 init_zod();
 
 // ../contracts/dist/events/catalog.js
 init_zod();
+
+// ../contracts/dist/analytics-v2/lake-table-names.js
+var LAKE_TABLE_NAMES = [
+  "requests",
+  "usage_measurements",
+  "usage_settlements",
+  "business_activity",
+  "builds",
+  "message_events",
+  "billing_events",
+  "segment_membership",
+  "product_events",
+  "cost_events",
+  "cost_ledger",
+  "releases",
+  "plan_versions",
+  "meters",
+  "routes",
+  "offerings",
+  "declared_events",
+  "unit_rebases"
+];
+
+// ../contracts/dist/activity/catalog-definition.js
+init_zod();
+var ACTIVITY_CATEGORIES = [
+  "customer",
+  "subscription",
+  "billing",
+  "access",
+  "configuration",
+  "release",
+  "build",
+  "messaging",
+  "automation",
+  "team",
+  "operator",
+  "product_event",
+  "cost"
+];
+var activityCategorySchema = external_exports.enum(ACTIVITY_CATEGORIES);
+function activityType(entry) {
+  return entry;
+}
 
 // ../contracts/dist/events/webhook-payloads.js
 init_zod();
@@ -28747,150 +29300,679 @@ var customerMemberUpdated = contract(external_exports.object({ ...member, update
 var customerMemberRemoved = contract(external_exports.object({ ...member, removedAt: timestamp }).strict(), { ...memberExample, removedAt: at });
 
 // ../contracts/dist/events/catalog.js
+var buildLifecyclePayloadSchema = external_exports.object({
+  buildId: external_exports.string().min(1),
+  kind: external_exports.enum(["frontend", "manifest"]),
+  lane: external_exports.enum(["push", "release"]).nullable(),
+  durationMs: external_exports.number().nonnegative(),
+  failureStep: external_exports.enum([
+    "build_setup",
+    "repository_access",
+    "build_variables",
+    "output_storage",
+    "environment_create",
+    "environment_start",
+    "result_recording"
+  ]).nullable(),
+  failureClass: external_exports.enum(["platform", "builder_code", "dependency", "timeout", "superseded"]).nullable()
+}).strict();
+var buildLifecycleFields = {
+  buildId: "id",
+  kind: "public",
+  lane: "public",
+  durationMs: "public",
+  failureStep: "public",
+  failureClass: "public"
+};
+var analyticsRetentionOverrideSchema = external_exports.discriminatedUnion("kind", [
+  external_exports.object({
+    kind: external_exports.literal("days"),
+    value: external_exports.number().int().positive().safe()
+  }).strict(),
+  external_exports.object({
+    kind: external_exports.literal("months"),
+    value: external_exports.number().int().positive().safe()
+  }).strict()
+]);
+var analyticsRetentionSchema = external_exports.union([
+  analyticsRetentionOverrideSchema,
+  external_exports.object({ kind: external_exports.literal("business_lifetime") }).strict(),
+  external_exports.object({ kind: external_exports.literal("forever") }).strict()
+]);
+var analyticsRetentionTableSchema = external_exports.enum(LAKE_TABLE_NAMES);
+var analyticsRetentionChangedPayloadSchema = external_exports.object({
+  table: analyticsRetentionTableSchema,
+  previous: analyticsRetentionSchema.nullable(),
+  retention: analyticsRetentionSchema
+}).strict();
 var PLATFORM_EVENT_CATALOG = [
   // --- webhook-subscribable (the derived WEBHOOK_EVENT_NAMES view) ---------
   {
     name: "subscription.created",
+    audience: "builder",
+    internalFields: ["compiledPlanId"],
+    ...activityType({
+      category: "subscription",
+      objectType: "subscription",
+      payload: subscriptionCreated.payloadSchema,
+      fields: { subscriptionId: "id", compiledPlanId: "id" },
+      summary: "Subscription {subscriptionId} created",
+      customerKeyed: true,
+      example: subscriptionCreated.example
+    }),
     webhook: true,
     ...subscriptionCreated,
     description: "A subscriber subscription was created."
   },
   {
     name: "subscription.updated",
+    audience: "builder",
+    internalFields: [
+      "stripeSubId",
+      "compiledPlanId",
+      "scheduleId",
+      "nextCompiledPlanId",
+      "fromCompiledPlanId",
+      "toCompiledPlanId",
+      "targetCompiledPlanId"
+    ],
+    ...activityType({
+      category: "subscription",
+      objectType: "subscription",
+      payload: subscriptionUpdated.payloadSchema,
+      fields: {
+        subscriptionId: "id",
+        // Cross-context payment-provider identifiers must never reach the lake.
+        stripeSubId: "secret",
+        reason: "untrusted_text",
+        trialEndsAt: "public",
+        lifecycle: "public",
+        cause: "public",
+        compiledPlanId: "id",
+        planKey: "public",
+        scheduleId: "secret",
+        scheduledTransitionAt: "public",
+        nextCompiledPlanId: "id",
+        triggeredBy: "untrusted_text",
+        timing: "public",
+        fromCompiledPlanId: "id",
+        toCompiledPlanId: "id",
+        targetCompiledPlanId: "id"
+      },
+      summary: "Subscription {subscriptionId} updated (status {lifecycle}, plan {planKey})",
+      customerKeyed: true,
+      example: subscriptionUpdated.example
+    }),
     webhook: true,
     ...subscriptionUpdated,
     description: "A subscriber subscription changed (plan, status, trial)."
   },
   {
     name: "subscription.canceled",
+    audience: "builder",
+    internalFields: ["stripeSubId"],
+    ...activityType({
+      category: "subscription",
+      objectType: "subscription",
+      payload: subscriptionCanceled.payloadSchema,
+      fields: {
+        subscriptionId: "id",
+        reason: "untrusted_text",
+        lifecycle: "public",
+        // Cross-context payment-provider identifiers must never reach the lake.
+        stripeSubId: "secret",
+        isFree: "public",
+        cancelAtPeriodEnd: "public",
+        triggeredBy: "untrusted_text"
+      },
+      summary: "Subscription {subscriptionId} canceled (status {lifecycle})",
+      customerKeyed: true,
+      example: subscriptionCanceled.example
+    }),
     webhook: true,
     ...subscriptionCanceled,
     description: "A subscriber subscription was canceled."
   },
   {
     name: "payment.succeeded",
+    audience: "builder",
+    internalFields: ["invoiceId"],
+    ...activityType({
+      category: "billing",
+      objectType: "payment",
+      payload: paymentSucceeded.payloadSchema,
+      fields: {
+        subscriptionId: "id",
+        invoiceId: "secret",
+        amount: "public",
+        currency: "public"
+      },
+      summary: "Payment of {amount} {currency} succeeded for subscription {subscriptionId}",
+      customerKeyed: true,
+      example: paymentSucceeded.example
+    }),
     webhook: true,
     ...paymentSucceeded,
     description: "A subscription payment succeeded."
   },
   {
     name: "payment.failed",
+    audience: "builder",
+    internalFields: ["invoiceId", "stripeSubId", "stripeInvoiceId"],
+    ...activityType({
+      category: "billing",
+      objectType: "payment",
+      payload: paymentFailed.payloadSchema,
+      fields: {
+        subscriptionId: "id",
+        invoiceId: "secret",
+        amount: "public",
+        currency: "public",
+        reason: "untrusted_text",
+        // Cross-context payment-provider identifiers must never reach the lake.
+        stripeSubId: "secret",
+        stripeInvoiceId: "secret",
+        hostedInvoiceUrl: "secret"
+      },
+      summary: "Payment failed for subscription {subscriptionId}",
+      customerKeyed: true,
+      example: paymentFailed.example
+    }),
     webhook: true,
     ...paymentFailed,
     description: "A subscription payment failed or requires action from the customer."
   },
   {
     name: "entitlement.changed",
+    audience: "builder",
+    internalFields: ["compiledPlanId", "lineageId"],
+    ...activityType({
+      category: "configuration",
+      objectType: "entitlement",
+      payload: entitlementChanged.payloadSchema,
+      fields: { compiledPlanId: "id", lineageId: "id", status: "public" },
+      summary: "Plan entitlement status changed to {status}",
+      // This is a plan-version publication, shared by customers, not a subscriber mutation.
+      customerKeyed: false,
+      example: entitlementChanged.example
+    }),
     webhook: true,
     ...entitlementChanged,
     description: "A version of your plan was published or republished."
   },
   {
     name: "usage.threshold_reached",
+    audience: "builder",
+    internalFields: [],
+    ...activityType({
+      category: "billing",
+      objectType: "usage",
+      payload: usageThresholdReached.payloadSchema,
+      fields: {
+        subscriptionId: "id",
+        subscriberId: "id",
+        limitId: "id",
+        windowStartMs: "public",
+        windowEndMs: "public",
+        scope: "public",
+        quantity: "untrusted_text",
+        capacity: "public",
+        used: "public",
+        thresholdPct: "public",
+        threshold: "public"
+      },
+      summary: "Subscription {subscriptionId} reached usage threshold {thresholdPct}% for limit {limitId}",
+      customerKeyed: true,
+      example: usageThresholdReached.example
+    }),
     webhook: true,
     ...usageThresholdReached,
     description: "A metered-usage threshold was crossed. Each crossing (subscription, limit, window, threshold, and actor scope) keeps the same event id across deliveries, so handle each event id once."
   },
   {
     name: "balance.low",
+    audience: "builder",
+    internalFields: [],
+    ...activityType({
+      category: "billing",
+      objectType: "balance",
+      payload: balanceLow.payloadSchema,
+      fields: {
+        customerId: "id",
+        unitKind: "public",
+        unitCode: "public",
+        unitName: "untrusted_text",
+        displayName: "untrusted_text",
+        available: "public",
+        threshold: "public",
+        occurredAt: "public"
+      },
+      summary: "Customer {customerId} balance low: {available} {unitCode} remaining",
+      customerKeyed: true,
+      example: balanceLow.example
+    }),
     webhook: true,
     ...balanceLow,
     description: "A customer's usage balance fell below a fifth of what it held after its last grant, top-up or new period. Fires once per crossing and again only after the balance is refilled; `available` and `threshold` are decimal strings in the business usage unit."
   },
   {
     name: "balance.exhausted",
+    audience: "builder",
+    internalFields: [],
+    ...activityType({
+      category: "billing",
+      objectType: "balance",
+      payload: balanceExhausted.payloadSchema,
+      fields: {
+        customerId: "id",
+        unitKind: "public",
+        unitCode: "public",
+        unitName: "untrusted_text",
+        displayName: "untrusted_text",
+        available: "public",
+        threshold: "public",
+        occurredAt: "public"
+      },
+      summary: "Customer {customerId} exhausted balance for {unitCode}",
+      customerKeyed: true,
+      example: balanceExhausted.example
+    }),
     webhook: true,
     ...balanceExhausted,
     description: "A customer's usage balance reached zero or below, so the next call that costs usage is refused until the balance is refilled. Fires once per crossing and again only after a grant, top-up or new period brings the balance above zero."
   },
   {
     name: "customer.created",
+    audience: "builder",
+    internalFields: [],
+    ...activityType({
+      category: "customer",
+      objectType: "customer",
+      payload: customerCreated.payloadSchema,
+      fields: { customerId: "id", email: "pii", createdAt: "public" },
+      summary: "Customer created {customerId}",
+      customerKeyed: true,
+      example: customerCreated.example
+    }),
     webhook: true,
     ...customerCreated,
     description: "A customer was created for the business (first portal sign-in, provisioning, or a test persona). Fires once per customer; `customerId` is the same id the gateway forwards as `x-fs-consumer-id`."
   },
   {
     name: "customer.deleted",
+    audience: "builder",
+    internalFields: [],
+    ...activityType({
+      category: "customer",
+      objectType: "customer",
+      payload: customerDeleted.payloadSchema,
+      fields: { customerId: "id", email: "pii", deletedAt: "public" },
+      summary: "Customer deleted {customerId}",
+      customerKeyed: true,
+      example: customerDeleted.example
+    }),
     webhook: true,
     ...customerDeleted,
     description: "A customer was removed from the business. Fires once per customer; their subscriptions are canceled and their access revoked. Each remaining member is sent `customer.member.removed` first."
   },
   {
     name: "customer.member.added",
+    audience: "builder",
+    internalFields: ["revision"],
+    ...activityType({
+      category: "customer",
+      objectType: "customer",
+      payload: customerMemberAdded.payloadSchema,
+      fields: {
+        customerId: "id",
+        email: "pii",
+        memberId: "id",
+        role: "public",
+        roles: "public",
+        permissions: "public",
+        revision: "public",
+        addedAt: "public"
+      },
+      summary: "Member {memberId} joined customer {customerId}",
+      customerKeyed: true,
+      example: customerMemberAdded.example
+    }),
     webhook: true,
     ...customerMemberAdded,
     description: "A person joined a customer (invitation accepted, first sign-in, directory landing, or a test persona). A personal customer has exactly one member, its owner. `memberId` is the member id the signed request context carries. For provisioning only: authorize from the signed per-request context, never from webhook state."
   },
   {
     name: "customer.member.updated",
+    audience: "builder",
+    internalFields: ["revision"],
+    ...activityType({
+      category: "customer",
+      objectType: "customer",
+      payload: customerMemberUpdated.payloadSchema,
+      fields: {
+        customerId: "id",
+        email: "pii",
+        memberId: "id",
+        role: "public",
+        roles: "public",
+        permissions: "public",
+        revision: "public",
+        updatedAt: "public"
+      },
+      summary: "Member {memberId} access updated for customer {customerId}",
+      customerKeyed: true,
+      example: customerMemberUpdated.example
+    }),
     webhook: true,
     ...customerMemberUpdated,
     description: "A member's account role, assigned roles or direct permissions changed. Editing a role's permissions does not send this event. Apply only a delivery whose `revision` is above the one you stored."
   },
   {
     name: "customer.member.removed",
+    audience: "builder",
+    internalFields: ["revision"],
+    ...activityType({
+      category: "customer",
+      objectType: "customer",
+      payload: customerMemberRemoved.payloadSchema,
+      fields: {
+        customerId: "id",
+        email: "pii",
+        memberId: "id",
+        role: "public",
+        roles: "public",
+        permissions: "public",
+        revision: "public",
+        removedAt: "public"
+      },
+      summary: "Member {memberId} removed from customer {customerId}",
+      customerKeyed: true,
+      example: customerMemberRemoved.example
+    }),
     webhook: true,
     ...customerMemberRemoved,
     description: "A person left a customer, was removed from it, or the customer was deleted. Fires once per membership."
   },
   // --- internal spine facts (webhook: false) -------------------------------
   {
-    name: "rate_limit.exceeded",
-    webhook: false,
-    description: "The gateway denied a request for exceeding a rate limit. Internal fact only \u2014 no webhook producer exists, so builders cannot subscribe to it (events exist on the wire only when something emits them)."
-  },
-  {
-    name: "usage.recorded",
-    webhook: false,
-    description: "The gateway recorded one usage fact; the canonical usage queue remains the coordination path and the event stream is its evidence copy."
-  },
-  {
-    name: "usage.archive_checkpoint",
-    webhook: false,
-    description: "A guarded stage certificate checkpoint for one durable usage-ingest sequence authority; it is evidence, never a usage or billing fact."
-  },
-  {
-    name: "gateway.request_denied",
-    webhook: false,
-    description: "The gateway denied a request during admission or enforcement and recorded the normalized LimitDecision as evidence."
-  },
-  {
     name: "change_set.created",
+    audience: "builder",
+    internalFields: [],
+    ...activityType({
+      category: "configuration",
+      objectType: "change_set",
+      // Producer: apps/core/src/services/events/change-set-events.ts:98; evolution/change-sets.ts:324
+      payload: external_exports.object({
+        step: external_exports.literal("created"),
+        changeSetId: external_exports.string(),
+        subscriberId: external_exports.string().optional(),
+        outcome: external_exports.string().optional(),
+        riskLevel: external_exports.string(),
+        operationCount: external_exports.number(),
+        approvalRequired: external_exports.boolean()
+      }).strict(),
+      fields: {
+        step: "public",
+        changeSetId: "id",
+        subscriberId: "id",
+        outcome: "public",
+        riskLevel: "public",
+        operationCount: "public",
+        approvalRequired: "public"
+      },
+      summary: "Change set {changeSetId} created",
+      customerKeyed: true,
+      customerIdFromPayload: "subscriberId",
+      example: {
+        step: "created",
+        changeSetId: "cs_1",
+        riskLevel: "APPROVED",
+        operationCount: 1,
+        approvalRequired: true
+      }
+    }),
     webhook: false,
     description: "A governed Evolution ChangeSet was proposed (draft created)."
   },
   {
     name: "change_set.approved",
+    audience: "builder",
+    internalFields: [],
+    ...activityType({
+      category: "configuration",
+      objectType: "change_set",
+      // Producer: apps/core/src/services/events/change-set-events.ts:98; evolution/approvals.ts:350
+      payload: external_exports.object({
+        step: external_exports.literal("approved"),
+        changeSetId: external_exports.string(),
+        subscriberId: external_exports.string().optional(),
+        outcome: external_exports.string().optional(),
+        soleOwner: external_exports.boolean(),
+        finalized: external_exports.boolean(),
+        resultingStatus: external_exports.string()
+      }).strict(),
+      fields: {
+        step: "public",
+        changeSetId: "id",
+        subscriberId: "id",
+        outcome: "public",
+        soleOwner: "public",
+        finalized: "public",
+        resultingStatus: "public"
+      },
+      summary: "Change set {changeSetId} approved",
+      customerKeyed: true,
+      customerIdFromPayload: "subscriberId",
+      example: {
+        step: "approved",
+        changeSetId: "cs_1",
+        soleOwner: true,
+        finalized: true,
+        resultingStatus: "APPROVED"
+      }
+    }),
     webhook: false,
     description: "A governed Evolution ChangeSet was approved."
   },
   {
     name: "change_set.applied",
+    audience: "builder",
+    internalFields: [],
+    ...activityType({
+      category: "configuration",
+      objectType: "change_set",
+      // Producer: apps/core/src/services/events/change-set-events.ts:98; evolution/apply.ts:280
+      payload: external_exports.object({
+        step: external_exports.literal("applied"),
+        changeSetId: external_exports.string(),
+        subscriberId: external_exports.string().optional(),
+        outcome: external_exports.string().optional(),
+        operationCount: external_exports.number()
+      }).strict(),
+      fields: {
+        step: "public",
+        changeSetId: "id",
+        subscriberId: "id",
+        outcome: "public",
+        operationCount: "public"
+      },
+      summary: "Change set {changeSetId} applied",
+      customerKeyed: true,
+      customerIdFromPayload: "subscriberId",
+      example: { step: "applied", changeSetId: "cs_1", operationCount: 1 }
+    }),
     webhook: false,
     description: "A governed Evolution ChangeSet was applied to live state."
   },
   {
     name: "change_set.rolled_back",
+    audience: "builder",
+    internalFields: [],
+    ...activityType({
+      category: "configuration",
+      objectType: "change_set",
+      // Producer: apps/core/src/services/events/change-set-events.ts:98; evolution/rollback.ts:192
+      payload: external_exports.object({
+        step: external_exports.literal("rolled_back"),
+        changeSetId: external_exports.string(),
+        subscriberId: external_exports.string().optional(),
+        outcome: external_exports.string().optional(),
+        restoreCount: external_exports.number()
+      }).strict(),
+      fields: {
+        step: "public",
+        changeSetId: "id",
+        subscriberId: "id",
+        outcome: "public",
+        restoreCount: "public"
+      },
+      summary: "Change set {changeSetId} rolled back",
+      customerKeyed: true,
+      customerIdFromPayload: "subscriberId",
+      example: { step: "rolled_back", changeSetId: "cs_1", restoreCount: 1 }
+    }),
     webhook: false,
     description: "A governed Evolution ChangeSet was rolled back."
   },
   {
     name: "change_set.cancelled",
+    audience: "builder",
+    internalFields: [],
+    ...activityType({
+      category: "configuration",
+      objectType: "change_set",
+      // Producer: apps/core/src/services/events/change-set-events.ts:98; evolution/change-sets.ts:898,977
+      payload: external_exports.object({
+        step: external_exports.literal("cancelled"),
+        changeSetId: external_exports.string(),
+        subscriberId: external_exports.string().optional(),
+        outcome: external_exports.string().optional(),
+        cancelledFrom: external_exports.string()
+      }).strict(),
+      fields: {
+        step: "public",
+        changeSetId: "id",
+        subscriberId: "id",
+        outcome: "public",
+        cancelledFrom: "public"
+      },
+      summary: "Change set {changeSetId} cancelled",
+      customerKeyed: true,
+      customerIdFromPayload: "subscriberId",
+      example: {
+        step: "cancelled",
+        changeSetId: "cs_1",
+        cancelledFrom: "APPROVED"
+      }
+    }),
     webhook: false,
     description: "A governed Evolution ChangeSet was cancelled."
   },
   {
     name: "billing.event_recorded",
+    audience: "platform",
+    internalFields: [
+      "billingEventId",
+      "fromCompiledPlanId",
+      "toCompiledPlanId"
+    ],
+    ...activityType({
+      category: "billing",
+      objectType: "billing",
+      // Producer: apps/core/src/services/events/billing-events.ts:58
+      payload: external_exports.object({
+        billingEventId: external_exports.string(),
+        kind: external_exports.string(),
+        subscriptionId: external_exports.string(),
+        subscriberId: external_exports.string(),
+        triggeredBy: external_exports.string(),
+        fromCompiledPlanId: external_exports.string().optional(),
+        toCompiledPlanId: external_exports.string().optional()
+      }).strict(),
+      fields: {
+        billingEventId: "id",
+        kind: "public",
+        subscriptionId: "id",
+        subscriberId: "id",
+        triggeredBy: "untrusted_text",
+        fromCompiledPlanId: "id",
+        toCompiledPlanId: "id"
+      },
+      summary: "Billing {kind} recorded for subscription {subscriptionId}",
+      customerKeyed: true,
+      example: {
+        billingEventId: "bill_1",
+        kind: "plan_changed",
+        subscriptionId: "sub_1",
+        subscriberId: "customer_1",
+        triggeredBy: "webhook"
+      }
+    }),
     webhook: false,
     description: "A BillingEvent row was recorded; the fact references it by id (the authoritative billing row is unchanged \u2014 exact-accounting invariant)."
   },
   {
     name: "authz.decision",
+    audience: "builder",
+    internalFields: [],
+    ...activityType({
+      category: "access",
+      objectType: "authz",
+      // Producer: apps/core/src/services/events/authz-events.ts:87
+      payload: external_exports.object({
+        action: external_exports.string(),
+        decision: external_exports.enum(["ALLOW", "DENY"]),
+        matchedRole: external_exports.string().optional(),
+        organizationId: external_exports.string().optional(),
+        subscriptionId: external_exports.string().optional()
+      }).strict(),
+      fields: {
+        action: "public",
+        decision: "public",
+        matchedRole: "untrusted_text",
+        organizationId: "id",
+        subscriptionId: "id"
+      },
+      summary: "Authorization {decision} for {action}",
+      customerKeyed: false,
+      example: { action: "subscription:read", decision: "ALLOW" }
+    }),
     webhook: false,
     description: "An authorization decision (ALLOW/DENY) mirrored from the audit log onto the spine; AuditLog stays authoritative."
   },
   {
     name: "repo.changed",
+    audience: "builder",
+    internalFields: [],
+    ...activityType({
+      category: "configuration",
+      objectType: "repo",
+      // Producer: apps/core/src/services/git/github-webhooks/repo-changed-automation.ts:138
+      payload: external_exports.object({
+        branch: external_exports.string(),
+        headSha: external_exports.string(),
+        isDefaultBranch: external_exports.boolean(),
+        paths: external_exports.array(external_exports.string()),
+        legalDocumentsChanged: external_exports.boolean().optional(),
+        legalChangeNudge: external_exports.string().optional()
+      }).strict(),
+      fields: {
+        branch: "untrusted_text",
+        headSha: "public",
+        isDefaultBranch: "public",
+        paths: "untrusted_text",
+        legalDocumentsChanged: "public",
+        legalChangeNudge: "untrusted_text"
+      },
+      summary: "Repository changed at revision {headSha}",
+      customerKeyed: false,
+      example: {
+        branch: "main",
+        headSha: "abc123",
+        isDefaultBranch: true,
+        paths: ["legal/terms.mdx"]
+      }
+    }),
     webhook: false,
     description: "A default-branch push to the business's repo touched paths at least one enabled automation rule watches (payload: branch, headSha, bounded changed-path list). Emitted pre-filtered \u2014 never on every push \u2014 so path-triggered automations (e.g. legal/** changed \u2192 notify subscribers) can fire deterministically."
   },
@@ -28904,179 +29986,1095 @@ var PLATFORM_EVENT_CATALOG = [
   // refuses to emit past the ceiling). All internal (webhook: false).
   {
     name: "automation.rule_fired",
+    audience: "builder",
+    internalFields: [],
+    ...activityType({
+      category: "automation",
+      objectType: "automation",
+      // Producer: apps/core/src/services/automation/automation-evaluator.ts:405-456,622
+      payload: external_exports.object({
+        triggerEventType: external_exports.string(),
+        matchedSubject: external_exports.object({ type: external_exports.string(), id: external_exports.string() }).strict(),
+        actionCount: external_exports.number(),
+        ruleId: external_exports.string()
+      }).strict(),
+      fields: {
+        triggerEventType: "public",
+        actionCount: "public",
+        "matchedSubject.type": "public",
+        "matchedSubject.id": "id",
+        ruleId: "id"
+      },
+      summary: "Automation {ruleId} rule fired",
+      customerKeyed: false,
+      example: {
+        triggerEventType: "repo.changed",
+        matchedSubject: { type: "business", id: "biz_1" },
+        actionCount: 1,
+        ruleId: "rule_1"
+      }
+    }),
     webhook: false,
     description: "An enabled AutomationRule matched a spine fact (trigger + all conditions held) and its actions were scheduled."
   },
   {
     name: "automation.action_succeeded",
+    audience: "builder",
+    internalFields: [],
+    ...activityType({
+      category: "automation",
+      objectType: "automation",
+      // Producer: apps/core/src/services/automation/automation-evaluator.ts:405-456,622
+      payload: external_exports.object({ actionKind: external_exports.string(), ruleId: external_exports.string() }).strict(),
+      fields: { actionKind: "public", ruleId: "id" },
+      summary: "Automation {ruleId} action succeeded",
+      customerKeyed: false,
+      example: { actionKind: "create_notification", ruleId: "rule_1" }
+    }),
     webhook: false,
     description: "An AutomationRule action ran to success."
   },
   {
     name: "automation.action_failed",
+    audience: "builder",
+    internalFields: [],
+    ...activityType({
+      category: "automation",
+      objectType: "automation",
+      // Producer: apps/core/src/services/automation/automation-evaluator.ts:405-456,622
+      payload: external_exports.object({
+        actionKind: external_exports.string(),
+        error: external_exports.string(),
+        ruleId: external_exports.string()
+      }).strict(),
+      fields: { actionKind: "public", error: "public", ruleId: "id" },
+      summary: "Automation {ruleId} action failed",
+      customerKeyed: false,
+      example: {
+        actionKind: "create_notification",
+        error: "ACTION_FAILED",
+        ruleId: "rule_1"
+      }
+    }),
     webhook: false,
     description: "An AutomationRule action failed (will retry per the queue)."
   },
   {
     name: "automation.action_denied",
+    audience: "builder",
+    internalFields: [],
+    ...activityType({
+      category: "automation",
+      objectType: "automation",
+      // Producer: apps/core/src/services/automation/automation-evaluator.ts:405-456,622
+      payload: external_exports.object({
+        actionKind: external_exports.string(),
+        requiredPermission: external_exports.string(),
+        reason: external_exports.string(),
+        ruleId: external_exports.string()
+      }).strict(),
+      fields: {
+        actionKind: "public",
+        requiredPermission: "public",
+        reason: "untrusted_text",
+        ruleId: "id"
+      },
+      summary: "Automation {ruleId} action denied",
+      customerKeyed: false,
+      example: {
+        actionKind: "create_notification",
+        requiredPermission: "notification:create",
+        reason: "automation principal lacks the action's native permission",
+        ruleId: "rule_1"
+      }
+    }),
     webhook: false,
     description: "An AutomationRule action was DENIED \u2014 the automation actor lacked the action's native permission (automation is a first-class authz subject, never a bypass). Recorded + audited; the action did not run."
   },
   {
     name: "automation.notification",
+    audience: "builder",
+    internalFields: [],
+    ...activityType({
+      category: "automation",
+      objectType: "automation",
+      // Producer: apps/core/src/services/automation/automation-evaluator.ts:509,554
+      payload: external_exports.object({
+        level: external_exports.enum(["info", "warning", "error"]),
+        message: external_exports.string(),
+        proposal: external_exports.object({ roleKey: external_exports.string(), permissions: external_exports.array(external_exports.string()) }).strict().optional()
+      }).strict(),
+      fields: {
+        level: "public",
+        message: "untrusted_text",
+        "proposal.roleKey": "untrusted_text",
+        "proposal.permissions": "untrusted_text"
+      },
+      summary: "Automation notification ({level})",
+      customerKeyed: false,
+      example: { level: "info", message: "A change is ready" }
+    }),
     webhook: false,
     description: "A notification recorded by an AutomationRule `create_notification` action \u2014 a spine fact other surfaces (portal/admin) read; no separate notification runtime."
   },
   {
     name: "access_request.created",
+    audience: "builder",
+    internalFields: [],
+    ...activityType({
+      category: "access",
+      objectType: "access_request",
+      // Producer: apps/core/src/services/portal-customer/create-access-request.ts:99; communication/projection-events.ts:84
+      payload: external_exports.object({
+        accessRequestId: external_exports.string(),
+        subscriberId: external_exports.string(),
+        requestedBy: external_exports.string(),
+        permission: external_exports.string(),
+        note: external_exports.string().nullable()
+      }).strict(),
+      fields: {
+        accessRequestId: "id",
+        subscriberId: "id",
+        requestedBy: "id",
+        permission: "public",
+        note: "untrusted_text"
+      },
+      summary: "Access request {accessRequestId} created for {permission}",
+      customerKeyed: true,
+      example: {
+        accessRequestId: "ar_1",
+        subscriberId: "customer_1",
+        requestedBy: "member_1",
+        permission: "data:read",
+        note: null
+      }
+    }),
     webhook: false,
     description: "A subscriber member requested a missing permission (AccessRequest row created). Internal \u2014 the Communication layer notifies the subscriber's admins (who can grant it)."
   },
   {
     name: "access_request.resolved",
+    audience: "builder",
+    internalFields: [],
+    ...activityType({
+      category: "access",
+      objectType: "access_request",
+      // Producer: apps/core/src/services/portal-customer/resolve-access-request.ts:163; communication/projection-events.ts:84
+      payload: external_exports.object({
+        accessRequestId: external_exports.string(),
+        subscriberId: external_exports.string(),
+        requestedBy: external_exports.string(),
+        permission: external_exports.string(),
+        resolvedBy: external_exports.string(),
+        status: external_exports.enum(["APPROVED", "DENIED"])
+      }).strict(),
+      fields: {
+        accessRequestId: "id",
+        subscriberId: "id",
+        requestedBy: "id",
+        permission: "public",
+        resolvedBy: "id",
+        status: "public"
+      },
+      summary: "Access request {accessRequestId} resolved for {permission}",
+      customerKeyed: true,
+      example: {
+        accessRequestId: "ar_1",
+        subscriberId: "customer_1",
+        requestedBy: "member_1",
+        permission: "data:read",
+        resolvedBy: "member_2",
+        status: "APPROVED"
+      }
+    }),
     webhook: false,
     description: "A pending AccessRequest was resolved (approved or denied) by an owner/admin. Internal \u2014 notifies the subscriber's admins."
   },
   // --- deployment lifecycle (builder-plane; Communication notifies members) --
   {
     name: "build.failed",
+    audience: "builder",
+    internalFields: [],
+    ...activityType({
+      category: "build",
+      objectType: "build",
+      payload: buildLifecyclePayloadSchema,
+      fields: buildLifecycleFields,
+      summary: "Build failed {buildId}",
+      customerKeyed: false,
+      example: {
+        buildId: "build_example",
+        kind: "manifest",
+        lane: null,
+        durationMs: 100,
+        failureStep: null,
+        failureClass: null
+      }
+    }),
     webhook: false,
-    description: "A build for the business (frontend/portal or Business-SDK) failed and did not go live. Internal \u2014 the Communication layer notifies the org's members (opt-out-able, category: deployments)."
+    description: "A build for the business (frontend/portal or Business-SDK) failed and did not go live. Recorded by the build service; the failure text never enters activity. The deployments email carries it separately."
   },
   {
     name: "product.published",
+    audience: "builder",
+    internalFields: [],
+    ...activityType({
+      category: "release",
+      objectType: "product",
+      // Producer: apps/core/src/services/businesses/manifest-ir-apply.ts:1537
+      payload: external_exports.object({ productName: external_exports.string(), version: external_exports.string() }).strict(),
+      fields: { productName: "untrusted_text", version: "public" },
+      summary: "Business published revision {version}",
+      customerKeyed: false,
+      example: { productName: "Example", version: "abc123" }
+    }),
     webhook: false,
     description: "A business went live for the first time (DRAFT\u2192ACTIVE first publish). Internal \u2014 notifies the org's members (category: deployments)."
   },
   {
     name: "workflow.failed",
+    audience: "platform",
+    internalFields: [],
+    ...activityType({
+      category: "automation",
+      objectType: "workflow",
+      // Producer: apps/core/src/services/workflow/transition-execution.ts:208
+      payload: external_exports.object({
+        failure: external_exports.string(),
+        errorCode: external_exports.string(),
+        errorReason: external_exports.string()
+      }).strict(),
+      fields: {
+        failure: "untrusted_text",
+        errorCode: "public",
+        errorReason: "untrusted_text"
+      },
+      summary: "Workflow failed ({errorCode})",
+      customerKeyed: false,
+      example: {
+        failure: "apply",
+        errorCode: "FAILED",
+        errorReason: "Failed to apply"
+      }
+    }),
     webhook: false,
     description: "A platform workflow (config apply / Stripe sync / subscription transition) reached a terminal FAILED state. Internal \u2014 notifies the org's admins (category: deployments)."
   },
   {
     name: "pr.review_posted",
+    audience: "builder",
+    internalFields: [],
+    ...activityType({
+      category: "configuration",
+      objectType: "pr",
+      // Producer: apps/core/src/services/git/github-webhooks/manifest-sync.ts:1154
+      payload: external_exports.object({
+        prNumber: external_exports.number(),
+        repo: external_exports.string(),
+        prUrl: external_exports.string(),
+        riskLabel: external_exports.string().optional(),
+        reportMarkdown: external_exports.string()
+      }).strict(),
+      fields: {
+        prNumber: "public",
+        repo: "untrusted_text",
+        prUrl: "secret",
+        riskLabel: "untrusted_text",
+        reportMarkdown: "untrusted_text"
+      },
+      summary: "Review posted for pull request {prNumber}",
+      customerKeyed: false,
+      example: {
+        prNumber: 42,
+        repo: "owner/repo",
+        prUrl: "https://github.com/owner/repo/pull/42",
+        reportMarkdown: "Review"
+      }
+    }),
     webhook: false,
     description: "The platform posted (or updated) its Business-as-Code impact report on a managed-repo pull request. Internal \u2014 emails the org's members the review synopsis + a link to the PR (category: deployments)."
   },
   {
     name: "webhook_endpoint.paused",
+    audience: "builder",
+    internalFields: [],
+    ...activityType({
+      category: "configuration",
+      objectType: "webhook_endpoint",
+      // Producer: apps/core/src/services/webhooks/delivery/endpoint-health.ts:155
+      payload: external_exports.object({
+        webhookId: external_exports.string(),
+        destination: external_exports.string(),
+        pausedAt: external_exports.string()
+      }).strict(),
+      fields: { webhookId: "id", destination: "secret", pausedAt: "public" },
+      summary: "Webhook {webhookId} paused at {pausedAt}",
+      customerKeyed: false,
+      example: {
+        webhookId: "wh_1",
+        destination: "https://example.com/hook",
+        pausedAt: "2026-12-02T00:00:00Z"
+      }
+    }),
     webhook: false,
     description: "A webhook endpoint failed every delivery for a day, so deliveries to it were paused (they resume automatically on its first success). Internal \u2014 notifies the org's admins (category: deployments)."
+  },
+  {
+    name: "api_key.created",
+    audience: "builder",
+    internalFields: [],
+    ...activityType({
+      category: "access",
+      objectType: "api_key",
+      payload: external_exports.object({ apiKeyId: external_exports.string().min(1), customerId: external_exports.string().min(1) }).strict(),
+      fields: { apiKeyId: "id", customerId: "id" },
+      summary: "Api key created {apiKeyId}",
+      customerKeyed: true,
+      example: { apiKeyId: "api_key_example", customerId: "customer_example" }
+    }),
+    webhook: false,
+    description: "api key created ."
+  },
+  {
+    name: "api_key.revoked",
+    audience: "builder",
+    internalFields: [],
+    ...activityType({
+      category: "access",
+      objectType: "api_key",
+      payload: external_exports.object({ apiKeyId: external_exports.string().min(1), customerId: external_exports.string().min(1) }).strict(),
+      fields: { apiKeyId: "id", customerId: "id" },
+      summary: "Api key revoked {apiKeyId}",
+      customerKeyed: true,
+      example: { apiKeyId: "api_key_example", customerId: "customer_example" }
+    }),
+    webhook: false,
+    description: "api key revoked ."
+  },
+  {
+    name: "api_key.rotated",
+    audience: "builder",
+    internalFields: [],
+    ...activityType({
+      category: "access",
+      objectType: "api_key",
+      payload: external_exports.object({ apiKeyId: external_exports.string().min(1), customerId: external_exports.string().min(1) }).strict(),
+      fields: { apiKeyId: "id", customerId: "id" },
+      summary: "Api key rotated {apiKeyId}",
+      customerKeyed: true,
+      example: { apiKeyId: "api_key_example", customerId: "customer_example" }
+    }),
+    webhook: false,
+    description: "api key rotated ."
+  },
+  {
+    name: "member.invited",
+    audience: "builder",
+    internalFields: [],
+    ...activityType({
+      category: "team",
+      objectType: "member",
+      payload: external_exports.object({ memberId: external_exports.string().min(1), email: external_exports.string() }).strict(),
+      fields: { memberId: "id", email: "pii" },
+      summary: "Member invited {memberId}",
+      customerKeyed: false,
+      example: { memberId: "member_example", email: "ada@example.com" }
+    }),
+    webhook: false,
+    description: "member invited ."
+  },
+  {
+    name: "member.added",
+    audience: "builder",
+    internalFields: [],
+    ...activityType({
+      category: "team",
+      objectType: "member",
+      payload: external_exports.object({ memberId: external_exports.string().min(1), email: external_exports.string() }).strict(),
+      fields: { memberId: "id", email: "pii" },
+      summary: "Member added {memberId}",
+      customerKeyed: false,
+      example: { memberId: "member_example", email: "ada@example.com" }
+    }),
+    webhook: false,
+    description: "member added ."
+  },
+  {
+    name: "member.role_changed",
+    audience: "builder",
+    internalFields: [],
+    ...activityType({
+      category: "team",
+      objectType: "member",
+      payload: external_exports.object({ memberId: external_exports.string().min(1), email: external_exports.string() }).strict(),
+      fields: { memberId: "id", email: "pii" },
+      summary: "Member role changed {memberId}",
+      customerKeyed: false,
+      example: { memberId: "member_example", email: "ada@example.com" }
+    }),
+    webhook: false,
+    description: "member role changed ."
+  },
+  {
+    name: "member.removed",
+    audience: "builder",
+    internalFields: [],
+    ...activityType({
+      category: "team",
+      objectType: "member",
+      payload: external_exports.object({ memberId: external_exports.string().min(1), email: external_exports.string() }).strict(),
+      fields: { memberId: "id", email: "pii" },
+      summary: "Member removed {memberId}",
+      customerKeyed: false,
+      example: { memberId: "member_example", email: "ada@example.com" }
+    }),
+    webhook: false,
+    description: "member removed ."
+  },
+  {
+    name: "release.published",
+    audience: "builder",
+    internalFields: [],
+    ...activityType({
+      category: "release",
+      objectType: "release",
+      payload: external_exports.object({ releaseId: external_exports.string().min(1) }).strict(),
+      fields: { releaseId: "id" },
+      summary: "Release published {releaseId}",
+      customerKeyed: false,
+      example: { releaseId: "release_example" }
+    }),
+    webhook: false,
+    description: "release published ."
+  },
+  {
+    name: "release.rolled_back",
+    audience: "builder",
+    internalFields: [],
+    ...activityType({
+      category: "release",
+      objectType: "release",
+      payload: external_exports.object({ releaseId: external_exports.string().min(1) }).strict(),
+      fields: { releaseId: "id" },
+      summary: "Release rolled back {releaseId}",
+      customerKeyed: false,
+      example: { releaseId: "release_example" }
+    }),
+    webhook: false,
+    description: "release rolled back ."
+  },
+  {
+    name: "frontend.activated",
+    audience: "builder",
+    internalFields: [],
+    ...activityType({
+      category: "release",
+      objectType: "frontend",
+      payload: external_exports.object({ frontendId: external_exports.string().min(1) }).strict(),
+      fields: { frontendId: "id" },
+      summary: "Frontend activated {frontendId}",
+      customerKeyed: false,
+      example: { frontendId: "frontend_example" }
+    }),
+    webhook: false,
+    description: "frontend activated ."
+  },
+  {
+    name: "build.queued",
+    audience: "builder",
+    internalFields: [],
+    ...activityType({
+      category: "build",
+      objectType: "build",
+      payload: buildLifecyclePayloadSchema,
+      fields: buildLifecycleFields,
+      summary: "Build queued {buildId}",
+      customerKeyed: false,
+      example: {
+        buildId: "build_example",
+        kind: "manifest",
+        lane: null,
+        durationMs: 100,
+        failureStep: null,
+        failureClass: null
+      }
+    }),
+    webhook: false,
+    description: "build queued ."
+  },
+  {
+    name: "build.started",
+    audience: "builder",
+    internalFields: [],
+    ...activityType({
+      category: "build",
+      objectType: "build",
+      payload: buildLifecyclePayloadSchema,
+      fields: buildLifecycleFields,
+      summary: "Build started {buildId}",
+      customerKeyed: false,
+      example: {
+        buildId: "build_example",
+        kind: "manifest",
+        lane: null,
+        durationMs: 100,
+        failureStep: null,
+        failureClass: null
+      }
+    }),
+    webhook: false,
+    description: "build started ."
+  },
+  {
+    name: "build.succeeded",
+    audience: "builder",
+    internalFields: [],
+    ...activityType({
+      category: "build",
+      objectType: "build",
+      payload: buildLifecyclePayloadSchema,
+      fields: buildLifecycleFields,
+      summary: "Build succeeded {buildId}",
+      customerKeyed: false,
+      example: {
+        buildId: "build_example",
+        kind: "manifest",
+        lane: null,
+        durationMs: 100,
+        failureStep: null,
+        failureClass: null
+      }
+    }),
+    webhook: false,
+    description: "build succeeded ."
+  },
+  {
+    name: "build.cancelled",
+    audience: "builder",
+    internalFields: [],
+    ...activityType({
+      category: "build",
+      objectType: "build",
+      payload: buildLifecyclePayloadSchema,
+      fields: buildLifecycleFields,
+      summary: "Build cancelled {buildId}",
+      customerKeyed: false,
+      example: {
+        buildId: "build_example",
+        kind: "manifest",
+        lane: null,
+        durationMs: 100,
+        failureStep: null,
+        failureClass: null
+      }
+    }),
+    webhook: false,
+    description: "build cancelled ."
+  },
+  {
+    name: "build.superseded",
+    audience: "builder",
+    internalFields: [],
+    ...activityType({
+      category: "build",
+      objectType: "build",
+      payload: buildLifecyclePayloadSchema,
+      fields: buildLifecycleFields,
+      summary: "Build superseded {buildId}",
+      customerKeyed: false,
+      example: {
+        buildId: "build_example",
+        kind: "manifest",
+        lane: null,
+        durationMs: 100,
+        failureStep: null,
+        failureClass: null
+      }
+    }),
+    webhook: false,
+    description: "build superseded ."
+  },
+  {
+    name: "build.cache_hit",
+    audience: "builder",
+    internalFields: [],
+    ...activityType({
+      category: "build",
+      objectType: "build",
+      payload: buildLifecyclePayloadSchema,
+      fields: buildLifecycleFields,
+      summary: "Build cache hit {buildId}",
+      customerKeyed: false,
+      example: {
+        buildId: "build_example",
+        kind: "manifest",
+        lane: null,
+        durationMs: 100,
+        failureStep: null,
+        failureClass: null
+      }
+    }),
+    webhook: false,
+    description: "build cache hit ."
+  },
+  {
+    name: "preview.created",
+    audience: "builder",
+    internalFields: [],
+    ...activityType({
+      category: "build",
+      objectType: "preview",
+      payload: external_exports.object({ previewId: external_exports.string().min(1) }).strict(),
+      fields: { previewId: "id" },
+      summary: "Preview created {previewId}",
+      customerKeyed: false,
+      example: { previewId: "preview_example" }
+    }),
+    webhook: false,
+    description: "preview created ."
+  },
+  {
+    name: "preview.deleted",
+    audience: "builder",
+    internalFields: [],
+    ...activityType({
+      category: "build",
+      objectType: "preview",
+      payload: external_exports.object({ previewId: external_exports.string().min(1) }).strict(),
+      fields: { previewId: "id" },
+      summary: "Preview deleted {previewId}",
+      customerKeyed: false,
+      example: { previewId: "preview_example" }
+    }),
+    webhook: false,
+    description: "preview deleted ."
+  },
+  {
+    name: "segment.entered",
+    audience: "builder",
+    internalFields: [],
+    ...activityType({
+      category: "customer",
+      objectType: "segment",
+      payload: external_exports.object({ segmentId: external_exports.string().min(1), customerId: external_exports.string().min(1) }).strict(),
+      fields: { segmentId: "id", customerId: "id" },
+      summary: "Segment entered {segmentId}",
+      customerKeyed: true,
+      example: { segmentId: "segment_example", customerId: "customer_example" }
+    }),
+    webhook: false,
+    description: "segment entered ."
+  },
+  {
+    name: "segment.exited",
+    audience: "builder",
+    internalFields: [],
+    ...activityType({
+      category: "customer",
+      objectType: "segment",
+      payload: external_exports.object({ segmentId: external_exports.string().min(1), customerId: external_exports.string().min(1) }).strict(),
+      fields: { segmentId: "id", customerId: "id" },
+      summary: "Segment exited {segmentId}",
+      customerKeyed: true,
+      example: { segmentId: "segment_example", customerId: "customer_example" }
+    }),
+    webhook: false,
+    description: "segment exited ."
+  },
+  {
+    name: "message.queued",
+    audience: "builder",
+    internalFields: [],
+    ...activityType({
+      category: "messaging",
+      objectType: "message",
+      payload: external_exports.object({ messageId: external_exports.string().min(1), customerId: external_exports.string().min(1) }).strict(),
+      fields: { messageId: "id", customerId: "id" },
+      summary: "Message queued {messageId}",
+      customerKeyed: true,
+      example: { messageId: "message_example", customerId: "customer_example" }
+    }),
+    webhook: false,
+    description: "message queued ."
+  },
+  {
+    name: "message.sent",
+    audience: "builder",
+    internalFields: [],
+    ...activityType({
+      category: "messaging",
+      objectType: "message",
+      payload: external_exports.object({ messageId: external_exports.string().min(1), customerId: external_exports.string().min(1) }).strict(),
+      fields: { messageId: "id", customerId: "id" },
+      summary: "Message sent {messageId}",
+      customerKeyed: true,
+      example: { messageId: "message_example", customerId: "customer_example" }
+    }),
+    webhook: false,
+    description: "message sent ."
+  },
+  {
+    name: "message.delivered",
+    audience: "builder",
+    internalFields: [],
+    ...activityType({
+      category: "messaging",
+      objectType: "message",
+      payload: external_exports.object({ messageId: external_exports.string().min(1), customerId: external_exports.string().min(1) }).strict(),
+      fields: { messageId: "id", customerId: "id" },
+      summary: "Message delivered {messageId}",
+      customerKeyed: true,
+      example: { messageId: "message_example", customerId: "customer_example" }
+    }),
+    webhook: false,
+    description: "message delivered ."
+  },
+  {
+    name: "message.bounced",
+    audience: "builder",
+    internalFields: [],
+    ...activityType({
+      category: "messaging",
+      objectType: "message",
+      payload: external_exports.object({ messageId: external_exports.string().min(1), customerId: external_exports.string().min(1) }).strict(),
+      fields: { messageId: "id", customerId: "id" },
+      summary: "Message bounced {messageId}",
+      customerKeyed: true,
+      example: { messageId: "message_example", customerId: "customer_example" }
+    }),
+    webhook: false,
+    description: "message bounced ."
+  },
+  {
+    name: "message.complained",
+    audience: "builder",
+    internalFields: [],
+    ...activityType({
+      category: "messaging",
+      objectType: "message",
+      payload: external_exports.object({ messageId: external_exports.string().min(1), customerId: external_exports.string().min(1) }).strict(),
+      fields: { messageId: "id", customerId: "id" },
+      summary: "Message complained {messageId}",
+      customerKeyed: true,
+      example: { messageId: "message_example", customerId: "customer_example" }
+    }),
+    webhook: false,
+    description: "message complained ."
+  },
+  {
+    name: "message.opened",
+    audience: "builder",
+    internalFields: [],
+    ...activityType({
+      category: "messaging",
+      objectType: "message",
+      payload: external_exports.object({ messageId: external_exports.string().min(1), customerId: external_exports.string().min(1) }).strict(),
+      fields: { messageId: "id", customerId: "id" },
+      summary: "Message opened {messageId}",
+      customerKeyed: true,
+      example: { messageId: "message_example", customerId: "customer_example" }
+    }),
+    webhook: false,
+    description: "message opened ."
+  },
+  {
+    name: "message.clicked",
+    audience: "builder",
+    internalFields: [],
+    ...activityType({
+      category: "messaging",
+      objectType: "message",
+      payload: external_exports.object({ messageId: external_exports.string().min(1), customerId: external_exports.string().min(1) }).strict(),
+      fields: { messageId: "id", customerId: "id" },
+      summary: "Message clicked {messageId}",
+      customerKeyed: true,
+      example: { messageId: "message_example", customerId: "customer_example" }
+    }),
+    webhook: false,
+    description: "message clicked ."
+  },
+  {
+    name: "message.unsubscribed",
+    audience: "builder",
+    internalFields: [],
+    ...activityType({
+      category: "messaging",
+      objectType: "message",
+      payload: external_exports.object({ messageId: external_exports.string().min(1), customerId: external_exports.string().min(1) }).strict(),
+      fields: { messageId: "id", customerId: "id" },
+      summary: "Message unsubscribed {messageId}",
+      customerKeyed: true,
+      example: { messageId: "message_example", customerId: "customer_example" }
+    }),
+    webhook: false,
+    description: "message unsubscribed ."
+  },
+  {
+    name: "notification_preference.updated",
+    audience: "builder",
+    internalFields: [],
+    ...activityType({
+      category: "messaging",
+      objectType: "notification_preference",
+      payload: external_exports.object({
+        preferenceId: external_exports.string().min(1),
+        customerId: external_exports.string().min(1)
+      }).strict(),
+      fields: { preferenceId: "id", customerId: "id" },
+      summary: "Notification preference updated {preferenceId}",
+      customerKeyed: true,
+      example: {
+        preferenceId: "notification_preference_example",
+        customerId: "customer_example"
+      }
+    }),
+    webhook: false,
+    description: "notification preference updated ."
+  },
+  {
+    name: "organization.analytics_exclusion_changed",
+    audience: "platform",
+    internalFields: [],
+    ...activityType({
+      category: "operator",
+      objectType: "organization",
+      payload: external_exports.object({ excluded: external_exports.boolean(), reason: external_exports.string().min(1) }).strict(),
+      fields: { excluded: "public", reason: "untrusted_text" },
+      summary: "Analytics exclusion changed",
+      customerKeyed: false,
+      example: { excluded: true, reason: "Operator action" }
+    }),
+    webhook: false,
+    description: "Operator changed whether an organization is included in analytics."
+  },
+  {
+    name: "operator.data_accessed",
+    audience: "builder",
+    internalFields: ["operatorId", "ticketId"],
+    ...activityType({
+      category: "operator",
+      objectType: "operator",
+      payload: external_exports.object({
+        operatorId: external_exports.string().min(1),
+        ticketId: external_exports.string().min(1),
+        reason: external_exports.string().min(1),
+        resourceType: external_exports.string().min(1),
+        resourceId: external_exports.string().min(1),
+        fieldPaths: external_exports.array(external_exports.string())
+      }).strict(),
+      fields: {
+        operatorId: "id",
+        ticketId: "id",
+        reason: "untrusted_text",
+        resourceType: "public",
+        resourceId: "id",
+        fieldPaths: "public"
+      },
+      summary: "A platform operator accessed customer data",
+      customerKeyed: false,
+      example: {
+        operatorId: "operator_example",
+        ticketId: "ticket_example",
+        reason: "Investigate customer support request",
+        resourceType: "customer",
+        resourceId: "customer_example",
+        fieldPaths: ["email"]
+      }
+    }),
+    webhook: false,
+    description: "operator data accessed ."
+  },
+  {
+    name: "customer.erased",
+    audience: "builder",
+    internalFields: [],
+    ...activityType({
+      category: "customer",
+      objectType: "customer",
+      payload: external_exports.object({ customerId: external_exports.string().min(1) }).strict(),
+      fields: { customerId: "id" },
+      summary: "Customer erased {customerId}",
+      customerKeyed: true,
+      example: { customerId: "customer_example" }
+    }),
+    webhook: false,
+    description: "customer erased ."
+  },
+  {
+    name: "metric.threshold_crossed",
+    audience: "builder",
+    internalFields: [],
+    ...activityType({
+      category: "automation",
+      objectType: "metric",
+      payload: external_exports.object({ metricId: external_exports.string().min(1) }).strict(),
+      fields: { metricId: "id" },
+      summary: "Metric threshold crossed {metricId}",
+      customerKeyed: false,
+      example: { metricId: "metric_example" }
+    }),
+    webhook: false,
+    description: "metric threshold crossed ."
+  },
+  {
+    name: "usage.quarantined",
+    audience: "platform",
+    internalFields: ["usageId"],
+    ...activityType({
+      category: "billing",
+      objectType: "usage",
+      payload: external_exports.object({ usageId: external_exports.string().min(1) }).strict(),
+      fields: { usageId: "id" },
+      summary: "Usage quarantined",
+      customerKeyed: false,
+      example: { usageId: "usage_example" }
+    }),
+    webhook: false,
+    description: "usage quarantined ."
+  },
+  {
+    name: "webhook.delivery_failed",
+    audience: "builder",
+    internalFields: [],
+    ...activityType({
+      category: "configuration",
+      objectType: "webhook",
+      payload: external_exports.object({ webhookId: external_exports.string().min(1) }).strict(),
+      fields: { webhookId: "id" },
+      summary: "Webhook delivery failed {webhookId}",
+      customerKeyed: false,
+      example: { webhookId: "webhook_example" }
+    }),
+    webhook: false,
+    description: "webhook delivery failed ."
+  },
+  {
+    name: "workflow.completed",
+    audience: "platform",
+    internalFields: [],
+    ...activityType({
+      category: "automation",
+      objectType: "workflow",
+      payload: external_exports.object({ workflowId: external_exports.string().min(1) }).strict(),
+      fields: { workflowId: "id" },
+      summary: "Workflow completed {workflowId}",
+      customerKeyed: false,
+      example: { workflowId: "workflow_example" }
+    }),
+    webhook: false,
+    description: "workflow completed ."
+  },
+  {
+    name: "meter.renamed",
+    audience: "builder",
+    internalFields: [],
+    ...activityType({
+      category: "configuration",
+      objectType: "meter",
+      payload: external_exports.object({
+        meterId: external_exports.string().min(1),
+        previousLabel: external_exports.string(),
+        label: external_exports.string()
+      }).strict(),
+      fields: {
+        meterId: "id",
+        previousLabel: "untrusted_text",
+        label: "untrusted_text"
+      },
+      summary: "Meter renamed {meterId}",
+      customerKeyed: false,
+      example: {
+        meterId: "meter_example",
+        previousLabel: "Tokens",
+        label: "Tokens"
+      }
+    }),
+    webhook: false,
+    description: "meter renamed ."
+  },
+  {
+    name: "plan.version_published",
+    audience: "builder",
+    internalFields: [],
+    ...activityType({
+      category: "configuration",
+      objectType: "plan",
+      payload: external_exports.object({ planId: external_exports.string().min(1) }).strict(),
+      fields: { planId: "id" },
+      summary: "Plan version published {planId}",
+      customerKeyed: false,
+      example: { planId: "plan_example" }
+    }),
+    webhook: false,
+    description: "plan version published ."
+  },
+  {
+    name: "usage_unit.rebased",
+    audience: "builder",
+    internalFields: [],
+    ...activityType({
+      category: "configuration",
+      objectType: "usage_unit",
+      payload: external_exports.object({ unitId: external_exports.string().min(1) }).strict(),
+      fields: { unitId: "id" },
+      summary: "Usage unit rebased {unitId}",
+      customerKeyed: false,
+      example: { unitId: "usage_unit_example" }
+    }),
+    webhook: false,
+    description: "usage unit rebased ."
+  },
+  {
+    name: "analytics.retention_changed",
+    audience: "builder",
+    internalFields: [],
+    ...activityType({
+      category: "configuration",
+      objectType: "analytics_retention",
+      payload: analyticsRetentionChangedPayloadSchema,
+      fields: {
+        table: "public",
+        "previous.kind": "public",
+        "previous.value": "public",
+        "retention.kind": "public",
+        "retention.value": "public"
+      },
+      summary: "Analytics retention changed for {table}",
+      customerKeyed: false,
+      example: {
+        table: "requests",
+        previous: null,
+        retention: { kind: "days", value: 30 }
+      }
+    }),
+    webhook: false,
+    description: "The business changed an analytics retention window."
   }
 ];
+function assertSummariesAvoidInternalFields(catalog) {
+  for (const entry of catalog)
+    for (const [, path] of entry.summary.matchAll(/\{([^{}]+)\}/g))
+      if (isInternalActivityPath(entry.internalFields, path))
+        throw new Error(`Activity summary for ${entry.name} names internal field ${path}`);
+}
+assertSummariesAvoidInternalFields(PLATFORM_EVENT_CATALOG);
 var PLATFORM_EVENT_TYPES = PLATFORM_EVENT_CATALOG.map((e) => e.name);
+var BUILDER_ACTIVITY_TYPES = PLATFORM_EVENT_CATALOG.filter((entry) => entry.audience === "builder").map((entry) => entry.name);
+var builderEventTypeSchema = external_exports.enum(BUILDER_ACTIVITY_TYPES);
+function isInternalActivityPath(internalFields, path) {
+  return internalFields.some((field) => path === field || path.startsWith(`${field}.`));
+}
 var WEBHOOK_EVENT_TYPE_NAMES = PLATFORM_EVENT_CATALOG.filter((e) => e.webhook).map((e) => e.name);
 var platformEventTypeSchema = external_exports.enum(PLATFORM_EVENT_TYPES);
-
-// ../contracts/dist/events/stream-record.js
-var EVENT_STREAM_DOMAINS = [
-  "usage",
-  "telemetry",
-  "denials",
-  "lifecycle",
-  "consumer_activity",
-  "audit"
-];
-var eventStreamDomainSchema = external_exports.enum(EVENT_STREAM_DOMAINS);
-var eventStreamRecordSchema = external_exports.object({
-  event_id: external_exports.string().min(1),
-  type: platformEventTypeSchema,
-  occurred_at: external_exports.string().datetime({ offset: true }),
-  business_id: external_exports.string().min(1).optional(),
-  environment_id: external_exports.string().min(1).optional(),
-  actor_type: external_exports.string().min(1).optional(),
-  actor_id: external_exports.string().min(1).optional(),
-  /**
-   * PROMOTED METRIC. Gateway request latency, in milliseconds, lifted out of
-   * `payload` into its own column.
-   *
-   * It has to be a column: R2 SQL's `json_get_float()` rejects a document
-   * argument over 2000 bytes, and real `usage.recorded` payloads run
-   * 1237–3770 bytes (98.8% of stage rows exceeded the cap). Extracting the
-   * value in SQL therefore fails the WHOLE query — and it fails ONLY when
-   * rows exist, because an empty window never evaluates the function. That
-   * is why the latency widget looked healthy: it returned nulls until there
-   * was something to measure, then 502'd.
-   *
-   * The general rule this encodes: anything the archive has to AGGREGATE
-   * needs a promoted column. `payload` is for whole-row reads (the event
-   * feed), never for `json_get_*` inside an aggregate.
-   *
-   * `float64` rather than an integer type because `approx_percentile_cont`
-   * returns float64 anyway, and every integer millisecond below 2^53 is
-   * exact in a double — so nothing is lost and no cast is needed.
-   */
-  latency_ms: external_exports.number().nonnegative().finite().optional(),
-  payload: external_exports.string().optional(),
-  /**
-   * REQUIRED. See {@link EVENT_STREAM_SCHEMA_VERSION} — the archive is
-   * append-only, so an unversioned row stays unversioned forever.
-   */
-  schema_version: external_exports.number().int().min(1),
-  /**
-   * PROMOTED METRIC. Time spent in the BUILDER'S OWN backend, in
-   * milliseconds — the upstream forward round-trip the gateway already
-   * measures for the `fs-up` Server-Timing segment
-   * (`gateway-worker/src/engine/pipeline/finalize-response.ts`).
-   *
-   * Without it `latency_ms` is unattributable: it is the WHOLE request, so a
-   * slow builder backend reads as a slow platform. Archiving both makes the
-   * split a subtraction — gateway overhead = `latency_ms - upstream_ms`, the
-   * same `fs-gw` the gateway derives — instead of an unanswerable question.
-   *
-   * ABSENT, never 0, when no upstream was hit (denies, 404s, resource-divert;
-   * secret-inject DOES hit an upstream — the builder's third-party provider —
-   * and carries it). A zero would read as "instant upstream" and silently
-   * credit the builder's backend with time it never spent. Same nullability
-   * discipline as `latency_ms`, and `float64` for the same reason.
-   */
-  upstream_ms: external_exports.number().nonnegative().finite().optional()
-}).strict();
-
-// ../contracts/dist/usage-threshold-envelope.js
-var usageThresholdEnvelopeV1Schema = usageCountsEnvelopeV1Schema.extend({
-  payload: eventStreamRecordSchema.extend({
-    type: external_exports.literal("usage.threshold_reached"),
-    business_id: external_exports.string().min(1)
-  })
-});
-
-// ../contracts/dist/dlq.js
-init_zod();
-var dlqZodIssueSchema = external_exports.object({
-  path: external_exports.string(),
-  code: external_exports.string(),
-  message: external_exports.string()
-});
-var schemaFailureDlqEntrySchema = external_exports.object({
-  /** Discriminator. fs-dlq-consumer's handler branches on this. */
-  reason: external_exports.literal("schema_validation_failed"),
-  /** ISO 8601 of when the entry was written to the DLQ. */
-  receivedAt: external_exports.string(),
-  /**
-   * The original wire payload, exactly as received from the queue.
-   * Preserved verbatim so the operator-repair CLI can re-validate
-   * after a fix is deployed.
-   */
-  rawPayload: external_exports.unknown(),
-  /** Compact zod issue summary — list of `{path, code, message}` triples. */
-  issues: external_exports.array(dlqZodIssueSchema),
-  /**
-   * Build identifier of the consumer that ran the validation.
-   * Trust-gate convention: MUST start with "fs-usage-consumer/" for
-   * the dlq-consumer to recognize this as a producer-pushed entry.
-   */
-  consumerVersion: external_exports.string().optional(),
-  /**
-   * The CF Queue id of the original message. Lets the operator
-   * correlate to the gateway's `op: queue_publish_failed` log line if
-   * one was emitted.
-   */
-  originalMessageId: external_exports.string().optional()
-});
+var activityEntries = new Map(PLATFORM_EVENT_CATALOG.map((entry) => [entry.name, entry]));
+function activityCatalogEntry(type) {
+  const entry = activityEntries.get(type);
+  if (!entry)
+    throw new Error(`Unknown activity type: ${type}`);
+  return entry;
+}
 
 // ../contracts/dist/webhooks/events.js
-init_zod();
 var WEBHOOK_EVENT_ORDER = [
   "subscription.created",
   "subscription.updated",
@@ -29107,6 +31105,58 @@ var webhookEventNameSchema = external_exports.enum(WEBHOOK_EVENT_NAMES);
 
 // ../contracts/dist/resources/manifest.js
 init_zod();
+
+// ../contracts/dist/plans/spec/subscriber-change-policy.js
+init_zod();
+var subscriberChangeActionSchema = external_exports.enum(["immediate", "period_end"]);
+var subscriberChangePolicySchema = external_exports.object({
+  default: subscriberChangeActionSchema.default("period_end"),
+  when: external_exports.object({
+    price_increase: subscriberChangeActionSchema.optional(),
+    price_decrease: subscriberChangeActionSchema.optional(),
+    route_grant_added: subscriberChangeActionSchema.optional(),
+    route_grant_removed: subscriberChangeActionSchema.optional(),
+    limit_increased: subscriberChangeActionSchema.optional(),
+    limit_reduced: subscriberChangeActionSchema.optional(),
+    credit_increased: subscriberChangeActionSchema.optional(),
+    credit_reduced: subscriberChangeActionSchema.optional(),
+    rating_changed: subscriberChangeActionSchema.optional()
+  }).strict().default({
+    price_increase: "period_end",
+    price_decrease: "immediate",
+    route_grant_added: "immediate",
+    route_grant_removed: "period_end",
+    limit_increased: "immediate",
+    limit_reduced: "period_end",
+    credit_increased: "immediate",
+    credit_reduced: "period_end",
+    rating_changed: "period_end"
+  }),
+  allowImmediatePriceIncrease: external_exports.boolean().default(false),
+  allowImmediateEntitlementReduction: external_exports.boolean().default(false)
+}).strict().superRefine((policy, ctx) => {
+  if ((policy.when.price_increase ?? policy.default) === "immediate" && !policy.allowImmediatePriceIncrease) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["when", "price_increase"],
+      message: "price_increase cannot switch immediately without allowImmediatePriceIncrease: true"
+    });
+  }
+  for (const key2 of [
+    "route_grant_removed",
+    "limit_reduced",
+    "credit_reduced"
+  ]) {
+    if ((policy.when[key2] ?? policy.default) === "immediate" && !policy.allowImmediateEntitlementReduction) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["when", key2],
+        message: `${key2} cannot switch immediately without allowImmediateEntitlementReduction: true`
+      });
+    }
+  }
+});
+var DEFAULT_SUBSCRIBER_CHANGE_POLICY = subscriberChangePolicySchema.parse({});
 
 // ../contracts/dist/plans/spec/business.js
 init_zod();
@@ -29607,7 +31657,7 @@ var routeCatalogRouteSchema = external_exports.object({
   // `/foo/:a-:b` — parameter names must occupy whole segments.
   path: external_exports.string().min(1).max(500).regex(/^\/[a-zA-Z0-9_/:.{}-]*$/, "path must be a concrete route starting with /; wildcard segments are reserved for meterRoutes selectors").refine((path) => !path.split("/").some((segment) => ["{__fs_rest}", ":__fs_rest", "[__fs_rest]"].includes(segment)), "reserved greedy path parameters are only valid in non-granting meter selectors"),
   /** Stable explicit route identity when the source route binds an action. */
-  actionId: external_exports.string().min(1).max(120).refine((id) => !id.includes(":") && !/\s/.test(id), {
+  actionId: external_exports.string().min(1).max(120).refine((id2) => !id2.includes(":") && !/\s/.test(id2), {
     message: 'action id must not contain ":" or whitespace; ":" is the permission subject:verb separator'
   }).optional(),
   /** Repo-owned custom permissions — when the source route belongs to a
@@ -29949,6 +31999,99 @@ function validateCommerceRouteBindings(ir, routesById, ctx) {
     }
   }
 }
+var privacyClassSchema = external_exports.enum(["keep", "token", "drop"]);
+var manifestCommerceSchema = commerceManifestV2Schema.safeExtend({
+  dimensions: sortedKeyedArray(commerceManifestV2Schema.shape.dimensions.element.safeExtend({
+    privacy: privacyClassSchema.optional()
+  }))
+});
+var eventPropertyKey = { key: stableCommerceKeySchema };
+var eventPropertySchema = external_exports.discriminatedUnion("type", [
+  external_exports.object({
+    ...eventPropertyKey,
+    type: external_exports.literal("int"),
+    unit: stableCommerceKeySchema.optional()
+  }).strict(),
+  external_exports.object({
+    ...eventPropertyKey,
+    type: external_exports.literal("number"),
+    unit: stableCommerceKeySchema.optional()
+  }).strict(),
+  external_exports.object({ ...eventPropertyKey, type: external_exports.literal("bool") }).strict(),
+  external_exports.object({
+    ...eventPropertyKey,
+    type: external_exports.literal("enum"),
+    values: external_exports.array(stableCommerceKeySchema).min(1).refine((values) => new Set(values).size === values.length, "enum values must be unique"),
+    privacy: external_exports.literal("keep").optional()
+  }).strict(),
+  external_exports.object({
+    ...eventPropertyKey,
+    type: external_exports.literal("string"),
+    privacy: privacyClassSchema.optional()
+  }).strict()
+]);
+var EVENT_PROPERTY_SLOT_LIMITS = { num: 8, str: 8, bool: 4 };
+function eventPropertySlotKind(property) {
+  switch (property.type) {
+    case "int":
+    case "number":
+      return "num";
+    case "bool":
+      return "bool";
+    case "enum":
+      return "str";
+    case "string":
+      if ((property.privacy ?? "drop") === "drop")
+        return void 0;
+      return "str";
+    default: {
+      const unhandled = property;
+      throw new Error(`Unhandled event property ${JSON.stringify(unhandled)}`);
+    }
+  }
+}
+var manifestEventsSchema = external_exports.array(external_exports.object({
+  name: external_exports.string().min(1).max(64).regex(/^[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)*$/),
+  description: external_exports.string().optional(),
+  invalid: external_exports.enum(["keep", "drop"]),
+  properties: external_exports.array(eventPropertySchema).superRefine((properties, ctx) => {
+    const keys2 = /* @__PURE__ */ new Set();
+    const counts = {
+      num: 0,
+      str: 0,
+      bool: 0
+    };
+    for (const [index, property] of properties.entries()) {
+      if (keys2.has(property.key))
+        ctx.addIssue({
+          code: "custom",
+          path: [index, "key"],
+          message: "event property keys must be unique"
+        });
+      keys2.add(property.key);
+      const kind = eventPropertySlotKind(property);
+      if (kind)
+        counts[kind] += 1;
+    }
+    const limits = EVENT_PROPERTY_SLOT_LIMITS;
+    if (counts.num > limits.num || counts.str > limits.str || counts.bool > limits.bool)
+      ctx.addIssue({
+        code: "custom",
+        message: `Each event supports at most ${limits.num} numeric, ${limits.str} text and ${limits.bool} boolean analytics properties`
+      });
+  })
+}).strict()).superRefine((events, ctx) => {
+  const names = /* @__PURE__ */ new Set();
+  for (const [index, event] of events.entries()) {
+    if (names.has(event.name))
+      ctx.addIssue({
+        code: "custom",
+        path: [index, "name"],
+        message: "event names must be unique"
+      });
+    names.add(event.name);
+  }
+});
 var manifestIrSchema = external_exports.object({
   irVersion: external_exports.literal(MANIFEST_IR_VERSION),
   /** Version of @farthershore/business that emitted this envelope. */
@@ -29960,12 +32103,19 @@ var manifestIrSchema = external_exports.object({
   /** Deterministically ordered named frontend integration declarations. */
   frontendIntegrations: frontendIntegrationDeclarationsSchema,
   /** Deterministic composable billing component graph. */
-  commerce: commerceManifestV2Schema
+  commerce: manifestCommerceSchema,
+  /** Typed product analytics declarations, independent of billing. */
+  events: manifestEventsSchema.optional(),
+  /** Analytics field classifications; absence leaves the default policy in force. */
+  privacy: external_exports.object({
+    subjectId: external_exports.enum(["token", "keep"]).optional(),
+    measureContext: external_exports.record(stableCommerceKeySchema, privacyClassSchema).optional()
+  }).strict().optional()
 }).strict().superRefine((ir, ctx) => {
   const routesById = /* @__PURE__ */ new Map();
   for (const [layerIndex, layer] of ir.routes.entries()) {
     for (const [routeIndex, route] of layer.routes.entries()) {
-      const id = stableRouteScopeId({
+      const id2 = stableRouteScopeId({
         actionId: route.action,
         method: route.match.method,
         path: route.match.path
@@ -29991,12 +32141,12 @@ var manifestIrSchema = external_exports.object({
           usagePolicy: route.usagePolicy
         }
       });
-      const previous = routesById.get(id);
+      const previous = routesById.get(id2);
       if (previous && previous.endpoint !== endpoint) {
         ctx.addIssue({
           code: "custom",
           path: ["routes", layerIndex, "routes", routeIndex, "action"],
-          message: `route id collision for "${id}": maps to both ${previous.endpoint} and ${endpoint}`
+          message: `route id collision for "${id2}": maps to both ${previous.endpoint} and ${endpoint}`
         });
         continue;
       }
@@ -30004,11 +32154,11 @@ var manifestIrSchema = external_exports.object({
         ctx.addIssue({
           code: "custom",
           path: ["routes", layerIndex, "routes", routeIndex],
-          message: `conflicting route definition for "${id}"`
+          message: `conflicting route definition for "${id2}"`
         });
         continue;
       }
-      routesById.set(id, {
+      routesById.set(id2, {
         endpoint,
         behavior,
         reports: new Set(route.metering?.reports ?? [])
@@ -30582,7 +32732,9 @@ var edgeResolvedTenantConfigSchema = external_exports.object({
    * present only for a test business. Classification for logs only; additive
    * + optional, and an unreadable label is dropped rather than refused.
    */
-  testLabel: tenantTestLabelSchema
+  testLabel: tenantTestLabelSchema,
+  /** L9: absent means publish; only operators may change the organization policy. */
+  analyticsLakeExcluded: external_exports.boolean().optional()
 });
 var edgeGSnapshotBundleSchema = external_exports.object({
   pointer: external_exports.unknown(),
@@ -30964,6 +33116,131 @@ var platformUsageProjectionsBodySchema = external_exports.object({
   entries: external_exports.array(platformUsageProjectionSchema).min(1).max(500)
 });
 
+// ../contracts/dist/platform-permission-names.js
+var PLATFORM_PERMISSION_NAMES = [
+  "agent:configure",
+  "auth_provider_connection:create",
+  "auth_provider_connection:delete",
+  "auth_provider_connection:read",
+  "auth_provider_connection:update",
+  "agent:read",
+  "analytics_retention:update",
+  "analytics:read",
+  "billing:read",
+  "apply_timeline:read",
+  "audit_log:export",
+  "audit_log:read",
+  "auth_context:read",
+  "auth_context:issue",
+  "automation_rule:create",
+  "automation_rule:delete",
+  "automation_rule:read",
+  "automation_rule:update",
+  "backend:bind",
+  "backend:create",
+  "backend:delete",
+  "backend:read",
+  "backend_spec:write",
+  "brand:update",
+  "bulletin:ack",
+  "bulletin:read",
+  "bulletin:resolve",
+  "account_erasure:request",
+  "account_erasure:read",
+  "personal_data:export",
+  "platform_legal:read",
+  "platform_legal:accept",
+  "business:create",
+  "business:compile",
+  "business:delete",
+  "business:docs_update",
+  "business:rbac_update",
+  "business:cors_update",
+  "business:preview_env_update",
+  "business:publish",
+  "business:read",
+  "business_dependents:read",
+  "business_variable:create",
+  "business_variable:delete",
+  "business_variable:operation_read",
+  "business_variable:read",
+  "business_variable:revoke",
+  "business_variable:rotate",
+  "change_set:propose",
+  "change_set:read",
+  "consumer:block",
+  "consumer:migrate_latest",
+  "consumer:read",
+  "consumer:remove",
+  "consumer:roles_assign",
+  "denial:read",
+  "environment:create",
+  "environment:delete",
+  "environment:read",
+  "frontend:read",
+  "frontend:rollback",
+  "git_connection:create",
+  "git_connection:delete",
+  "git_connection:read",
+  "git_connection:update",
+  "knowledge:read",
+  "maker_token:create_org",
+  "maker_token:read",
+  "maker_token:revoke_org",
+  "notification:preferences_read",
+  "notification:preferences_update",
+  "organization:create",
+  "organization:delete",
+  "organization:ownership_transfer",
+  "organization:read",
+  "organization:manage_networks",
+  "organization:manage_billing",
+  "organization_role:read",
+  "organization_role:create",
+  "organization_role:update",
+  "organization_role:delete",
+  "organization_bulletin:read",
+  "organization_invitation:accept",
+  "organization_invitation:create",
+  "organization_invitation:list",
+  "organization_invitation:revoke",
+  "organization_member:list",
+  "organization_member:remove",
+  "organization_member:update",
+  "persona:issue",
+  "persona:read",
+  "persona:revoke",
+  "persona:rotate",
+  "plan:read",
+  "product_subscription:create",
+  "promo_code:archive",
+  "promo_code:create",
+  "promo_code:reactivate",
+  "promo_code:read",
+  "promo_code:update",
+  "rbac:read",
+  "resource_count:report",
+  "secret_key:mint",
+  "secret_key:read",
+  "secret_key:revoke",
+  "secret_key:rotate",
+  "stripe_connection:close",
+  "stripe_connection:create",
+  "stripe_connection:read",
+  "tax_settings:read",
+  "tax_settings:update",
+  "usage:read",
+  "webhook:create",
+  "webhook:delete",
+  "webhook:delivery_payload_read",
+  "webhook:delivery_read",
+  "webhook:read",
+  "webhook:test",
+  "webhook:update",
+  "workflow:replay",
+  "workflow:rollback"
+];
+
 // ../contracts/dist/platform-authorization.js
 var PLATFORM_DEFAULT_ROLES = [
   "owner",
@@ -31034,10 +33311,22 @@ var PLATFORM_PERMISSION_CATALOG = {
     defaultRoles: BUILDER_ROLES,
     delegation: "maker_token"
   }),
+  "analytics_retention:update": permission("analytics_retention:update", {
+    effect: "write",
+    allowedTargetKinds: BUSINESS,
+    defaultRoles: OWNER_ADMIN,
+    delegation: "maker_token"
+  }),
   "analytics:read": permission("analytics:read", {
     effect: "read",
     allowedTargetKinds: BUSINESS,
     defaultRoles: BUILDER_ROLES,
+    delegation: "maker_token"
+  }),
+  "billing:read": permission("billing:read", {
+    effect: "read",
+    allowedTargetKinds: BUSINESS,
+    defaultRoles: OWNER_ADMIN,
     delegation: "maker_token"
   }),
   "apply_timeline:read": permission("apply_timeline:read", {
@@ -31767,6 +34056,11 @@ var PLATFORM_PERMISSION_CATALOG = {
     delegation: "maker_token"
   })
 };
+{
+  const keys2 = Object.keys(PLATFORM_PERMISSION_CATALOG);
+  if (keys2.length !== PLATFORM_PERMISSION_NAMES.length || keys2.some((key2, index) => key2 !== PLATFORM_PERMISSION_NAMES[index]))
+    throw new Error("PLATFORM_PERMISSION_NAMES must list the permission catalog's keys in order");
+}
 var PLATFORM_PERMISSION_KEYS = Object.keys(PLATFORM_PERMISSION_CATALOG).sort();
 var MAKER_DELEGABLE_PLATFORM_PERMISSION_KEYS = PLATFORM_PERMISSION_KEYS.filter((permission2) => delegationAllowsMakerToken(PLATFORM_PERMISSION_CATALOG[permission2].delegation));
 function validatePlatformPermissionCatalog() {
@@ -32285,10 +34579,61 @@ var PLATFORM_OPERATION_DEFINITIONS = [
   },
   { key: "persona.rotate", class: "operate", domain: "personas" },
   { key: "persona.delete", class: "operate", domain: "personas" },
-  { key: "analytics.timeseries", class: "operate", domain: "analytics" },
-  { key: "analytics.latency", class: "operate", domain: "analytics" },
-  { key: "analytics.top", class: "operate", domain: "analytics" },
-  { key: "analytics.log", class: "operate", domain: "analytics" },
+  {
+    key: "analytics.catalog",
+    class: "operate",
+    domain: "analytics",
+    sideEffect: "read"
+  },
+  {
+    key: "activity.list",
+    class: "operate",
+    domain: "analytics",
+    sideEffect: "read"
+  },
+  {
+    key: "activity.retrieve",
+    class: "operate",
+    domain: "analytics",
+    sideEffect: "read"
+  },
+  {
+    key: "activity.trace",
+    class: "operate",
+    domain: "analytics",
+    sideEffect: "read"
+  },
+  {
+    key: "analytics.query",
+    class: "operate",
+    domain: "analytics",
+    sideEffect: "read"
+  },
+  {
+    key: "analytics.requests",
+    class: "operate",
+    domain: "analytics",
+    sideEffect: "read"
+  },
+  {
+    key: "analytics.funnel",
+    class: "operate",
+    domain: "analytics",
+    sideEffect: "read"
+  },
+  {
+    key: "analytics.cohorts",
+    class: "operate",
+    domain: "analytics",
+    sideEffect: "read"
+  },
+  {
+    key: "analytics.retention.read",
+    class: "operate",
+    domain: "analytics",
+    sideEffect: "read"
+  },
+  { key: "analytics.retention.update", class: "operate", domain: "analytics" },
   { key: "organization.list", class: "operate", domain: "organizations" },
   { key: "organization.create", class: "operate", domain: "organizations" },
   {
@@ -32758,13 +35103,25 @@ var AGENT_OPERATION_AUTHORIZATIONS = {
   "agents.list": { permission: "agent:read", targetKind: "business" },
   "agents.runs.show": { permission: "agent:read", targetKind: "business" },
   "agents.status": { permission: "agent:read", targetKind: "business" },
-  "analytics.latency": { permission: "analytics:read", targetKind: "business" },
-  "analytics.log": { permission: "analytics:read", targetKind: "business" },
-  "analytics.timeseries": {
+  "activity.list": { permission: "analytics:read", targetKind: "business" },
+  "activity.retrieve": { permission: "analytics:read", targetKind: "business" },
+  "activity.trace": { permission: "analytics:read", targetKind: "business" },
+  "analytics.requests": {
     permission: "analytics:read",
     targetKind: "business"
   },
-  "analytics.top": { permission: "analytics:read", targetKind: "business" },
+  "analytics.query": { permission: "analytics:read", targetKind: "business" },
+  "analytics.funnel": { permission: "analytics:read", targetKind: "business" },
+  "analytics.cohorts": { permission: "analytics:read", targetKind: "business" },
+  "analytics.retention.read": {
+    permission: "analytics:read",
+    targetKind: "business"
+  },
+  "analytics.retention.update": {
+    permission: "analytics_retention:update",
+    targetKind: "business"
+  },
+  "analytics.catalog": { permission: "analytics:read", targetKind: "business" },
   "apply_timeline.list": {
     permission: "apply_timeline:read",
     targetKind: "business"
@@ -33325,7 +35682,7 @@ var EXCLUDED_AGENT_REASONS = /* @__PURE__ */ new Set([
 function operationSideEffectFor(operation2) {
   if (operation2.sideEffect !== void 0)
     return operation2.sideEffect;
-  return /[._](read|list|status|show|top|log|latency|timeseries|export)$/.test(operation2.key) ? "read" : "write";
+  return /[._](read|list|status|show|export)$/.test(operation2.key) ? "read" : "write";
 }
 var OPERATION_TARGET_KINDS = /* @__PURE__ */ new Set([
   "business",
@@ -33834,34 +36191,27 @@ var AGENT_HTTP_ROUTE_BINDINGS = [
       }
     }
   },
+  business("GET", "/businesses/{businessId}/activity", "listBusinessActivity", "activity.list"),
+  business("GET", "/businesses/{businessId}/activity/{activityId}", "retrieveBusinessActivity", "activity.retrieve"),
+  business("GET", "/businesses/{businessId}/activity/{activityId}/trace", "traceBusinessActivity", "activity.trace"),
   {
     method: "POST",
-    path: "/businesses/{businessId}/analytics/query",
-    operationId: "queryBusinessAnalytics",
+    path: "/businesses/{businessId}/analytics/queries",
+    operationId: "runBusinessAnalyticsQuery",
     authorization: {
       kind: "operation",
-      operationKeys: [
-        "analytics.timeseries",
-        "analytics.latency",
-        "analytics.top",
-        "analytics.log"
-      ],
-      target: businessPath(),
-      selector: {
-        kind: "body_value",
-        field: "verb",
-        selection: {
-          kind: "string",
-          values: {
-            timeseries: "analytics.timeseries",
-            topK: "analytics.top",
-            percentiles: "analytics.latency",
-            eventFeed: "analytics.log"
-          }
-        }
-      }
+      operationKeys: ["analytics.query", "analytics.requests"],
+      target: businessPath("businessId"),
+      selector: { kind: "fixed", operationKey: "analytics.query" }
     }
   },
+  business("POST", "/businesses/{businessId}/analytics/funnels", "runBusinessAnalyticsFunnel", "analytics.funnel"),
+  business("POST", "/businesses/{businessId}/analytics/cohorts", "runBusinessAnalyticsCohorts", "analytics.cohorts"),
+  business("GET", "/businesses/{businessId}/analytics/retention", "listBusinessAnalyticsRetention", "analytics.retention.read"),
+  business("PUT", "/businesses/{businessId}/analytics/retention/{table}", "setBusinessAnalyticsRetention", "analytics.retention.update"),
+  business("DELETE", "/businesses/{businessId}/analytics/retention/{table}", "resetBusinessAnalyticsRetention", "analytics.retention.update"),
+  business("GET", "/businesses/{businessId}/analytics/catalog", "getBusinessAnalyticsCatalog", "analytics.catalog"),
+  business("GET", "/businesses/{businessId}/analytics/catalog/{kind}/{name}", "getBusinessAnalyticsCatalogEntry", "analytics.catalog"),
   business("GET", "/businesses/{businessId}/auth-provider-connections", "listAuthProviderConnections", "auth_provider_connection.read"),
   business("GET", "/businesses/{businessId}/auth-provider-connections/{connectionId}", "getAuthProviderConnection", "auth_provider_connection.read"),
   business("POST", "/businesses/{businessId}/auth-provider-connections", "createAuthProviderConnection", "auth_provider_connection.create"),
@@ -34948,6 +37298,8 @@ var AGENT_CONVERGENT_WRITE_OPERATION_KEYS = [
   "webhook.update"
 ];
 var AGENT_NO_AUTOMATIC_RETRY_OPERATION_KEYS = [
+  // Reconcile current settings after an uncertain result; repeats record activity.
+  "analytics.retention.update",
   "persona.login",
   // A retried issue mints a second one-time handoff + lease; a retried renew
   // must never replay a retired lease (the swap is atomic and one-way).
@@ -35234,6 +37586,279 @@ var edgeAuthorityReadResultSchema = external_exports.object({ records: external_
 // ../contracts/dist/build-api-protocol.js
 init_zod();
 
+// ../contracts/dist/activity/record.js
+init_zod();
+
+// ../contracts/dist/events/actor-schema.js
+init_zod();
+var externalIdentitySchema = external_exports.object({
+  provider: external_exports.string().min(1),
+  subject: external_exports.string().min(1),
+  providerOrganizationId: external_exports.string().optional(),
+  email: external_exports.string().optional()
+}).strict();
+var authenticationContextSchema = external_exports.object({
+  provider: external_exports.string().min(1),
+  sessionId: external_exports.string().optional(),
+  authenticatedAt: external_exports.string().optional(),
+  assuranceLevel: external_exports.string().optional()
+}).strict();
+var actorCommonShape = {
+  id: external_exports.string().min(1),
+  businessId: external_exports.string().optional(),
+  organizationId: external_exports.string().optional(),
+  environmentId: external_exports.string().optional(),
+  externalIdentities: external_exports.array(externalIdentitySchema),
+  authenticationContext: authenticationContextSchema.optional()
+};
+var userActorSchema = external_exports.object({
+  type: external_exports.literal("user"),
+  email: external_exports.string().optional(),
+  ...actorCommonShape
+}).strict();
+var makerTokenActorSchema = external_exports.object({
+  type: external_exports.literal("maker_token"),
+  tokenId: external_exports.string().optional(),
+  ...actorCommonShape
+}).strict();
+var subscriberMemberActorSchema = external_exports.object({
+  type: external_exports.literal("subscriber_member"),
+  subscriberId: external_exports.string().optional(),
+  membershipId: external_exports.string().optional(),
+  roles: external_exports.array(external_exports.string()).optional(),
+  ...actorCommonShape
+}).strict();
+var apiKeyActorSchema = external_exports.object({
+  type: external_exports.literal("api_key"),
+  keyId: external_exports.string().optional(),
+  subscriberId: external_exports.string().optional(),
+  ...actorCommonShape
+}).strict();
+var runtimeActorSchema = external_exports.object({
+  type: external_exports.literal("runtime"),
+  tokenId: external_exports.string().optional(),
+  ...actorCommonShape
+}).strict();
+var personaActorSchema = external_exports.object({
+  type: external_exports.literal("persona"),
+  personaId: external_exports.string().optional(),
+  subscriberId: external_exports.string().optional(),
+  ...actorCommonShape
+}).strict();
+var systemActorSchema = external_exports.object({
+  type: external_exports.literal("system"),
+  component: external_exports.string().optional(),
+  // Automation governed-actor attribution (Automation Triggers): the
+  // AutomationRule id when `component === "automation"`. Optional per the
+  // identity `SystemActor` shape.
+  ruleId: external_exports.string().optional(),
+  ...actorCommonShape
+}).strict();
+var agentActorSchema = external_exports.object({
+  type: external_exports.literal("agent"),
+  agentId: external_exports.string().optional(),
+  ...actorCommonShape
+}).strict();
+var actorSchema = external_exports.discriminatedUnion("type", [
+  userActorSchema,
+  makerTokenActorSchema,
+  subscriberMemberActorSchema,
+  apiKeyActorSchema,
+  runtimeActorSchema,
+  personaActorSchema,
+  systemActorSchema,
+  agentActorSchema
+]);
+
+// ../contracts/dist/events/envelope.js
+init_zod();
+var PLATFORM_EVENT_SCHEMA_VERSION = 1;
+var PLATFORM_EVENT_SOURCES = [
+  "core",
+  // generic core control-plane write
+  "billing",
+  // billing/stripe emitters
+  "webhook",
+  // webhook dispatch path
+  "evolution",
+  // ChangeSet governance services
+  "authz",
+  // authorization/audit mirror
+  "gateway",
+  // edge worker
+  "usage",
+  // usage/metering rollups
+  "workflow"
+  // workflows-worker
+];
+var platformEventSourceSchema = external_exports.enum(PLATFORM_EVENT_SOURCES);
+var platformEventSubjectSchema = external_exports.object({
+  type: external_exports.string().min(1).max(128),
+  id: external_exports.string().min(1).max(256)
+}).strict();
+var platformEventEnvelopeSchema = external_exports.object({
+  id: external_exports.string().min(1),
+  type: platformEventTypeSchema,
+  occurredAt: external_exports.string().datetime(),
+  businessId: external_exports.string().min(1),
+  environmentId: external_exports.string().min(1).nullable().optional(),
+  environmentUnresolved: external_exports.boolean().default(false),
+  actor: actorSchema,
+  subject: platformEventSubjectSchema,
+  payload: external_exports.record(external_exports.string(), external_exports.unknown()).default({}),
+  source: platformEventSourceSchema,
+  correlationId: external_exports.string().min(1),
+  correlationDepth: external_exports.number().int().min(0).default(0),
+  schemaVersion: external_exports.number().int().min(1).default(PLATFORM_EVENT_SCHEMA_VERSION)
+}).strict();
+
+// ../contracts/dist/activity/projection.js
+init_zod();
+var diffValueSchema = external_exports.object({
+  before: external_exports.json(),
+  after: external_exports.json(),
+  changed: external_exports.literal(true).optional()
+}).strict();
+var activityDiffSchema = external_exports.record(external_exports.string(), diffValueSchema);
+var ACTIVITY_UNTRUSTED_TEXT_MAX_LENGTH = 500;
+var rawDiffSchema = external_exports.record(external_exports.string(), external_exports.object({ before: external_exports.json(), after: external_exports.json() }).strict());
+var classifiedScalarSchema = external_exports.union([
+  external_exports.string(),
+  external_exports.number(),
+  external_exports.boolean(),
+  external_exports.null()
+]);
+var classifiedLeafSchema = external_exports.union([
+  classifiedScalarSchema,
+  external_exports.array(classifiedScalarSchema)
+]);
+var wrappedUntrustedSchema = external_exports.object({ untrusted: external_exports.string() }).strict();
+var untrustedLeafSchema = external_exports.union([
+  classifiedScalarSchema,
+  wrappedUntrustedSchema,
+  external_exports.array(external_exports.union([classifiedScalarSchema, wrappedUntrustedSchema]))
+]);
+
+// ../contracts/dist/activity/record.js
+var ACTIVITY_RECORD_SCHEMA_VERSION = 2;
+var activityIdSchema = external_exports.string().regex(/^act_[0-7][0-9A-HJKMNP-TV-Z]{25}$/);
+var redactedPiiSchema = external_exports.literal("[redacted]");
+var wrappedUntrustedSchema2 = external_exports.object({ untrusted: external_exports.string().max(ACTIVITY_UNTRUSTED_TEXT_MAX_LENGTH) }).strict();
+function redactedSide(schema, side) {
+  if (side === null)
+    return true;
+  if (Array.isArray(side))
+    return side.every((element) => schema.safeParse(element).success);
+  return schema.safeParse(side).success;
+}
+var BUILD_API_ACTIVITY_SOURCE = "build_api";
+var BUILD_LIFECYCLE_ACTIVITY_TYPES = [
+  "build.queued",
+  "build.started",
+  "build.succeeded",
+  "build.failed",
+  "build.cancelled",
+  "build.superseded",
+  "build.cache_hit"
+];
+var buildLifecycleTypes = new Set(BUILD_LIFECYCLE_ACTIVITY_TYPES);
+var id = external_exports.string().min(1);
+var nullableId = id.nullable();
+var timestamp2 = external_exports.iso.datetime();
+var activityRecordSchema = external_exports.object({
+  id: activityIdSchema,
+  organizationId: id,
+  businessId: id,
+  environmentId: nullableId,
+  environmentUnresolved: external_exports.boolean().default(false),
+  type: platformEventTypeSchema,
+  category: activityCategorySchema,
+  occurredAt: timestamp2,
+  recordedAt: timestamp2,
+  objectType: id,
+  objectId: id,
+  customerId: nullableId,
+  subscriptionId: nullableId,
+  actor: actorSchema,
+  actorVia: id,
+  onBehalfOf: nullableId,
+  operation: id,
+  requestId: nullableId,
+  changeSetId: nullableId,
+  correlationId: id,
+  correlationDepth: external_exports.number().int().nonnegative(),
+  causationId: activityIdSchema.nullable(),
+  changedFields: external_exports.array(external_exports.string().regex(/^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$/)),
+  diff: activityDiffSchema,
+  summary: external_exports.string().max(200),
+  payload: external_exports.record(external_exports.string(), external_exports.unknown()),
+  source: external_exports.enum([...PLATFORM_EVENT_SOURCES, BUILD_API_ACTIVITY_SOURCE]),
+  schemaVersion: external_exports.literal(ACTIVITY_RECORD_SCHEMA_VERSION)
+}).strict().superRefine((record3, ctx) => {
+  if (record3.environmentUnresolved && record3.environmentId !== null)
+    ctx.addIssue({
+      code: "custom",
+      path: ["environmentUnresolved"],
+      message: "Unresolved environment requires a null environmentId."
+    });
+  const entry = activityCatalogEntry(record3.type);
+  if (entry.customerIdFromPayload ? record3.customerId !== (record3.payload[entry.customerIdFromPayload] ?? null) : entry.customerKeyed !== (record3.customerId !== null))
+    ctx.addIssue({
+      code: "custom",
+      path: ["customerId"],
+      message: "Customer identity must match the activity type ownership."
+    });
+  if (record3.category !== entry.category)
+    ctx.addIssue({
+      code: "custom",
+      path: ["category"],
+      message: "Category must match the activity type."
+    });
+  if (buildLifecycleTypes.has(record3.type) && record3.source !== BUILD_API_ACTIVITY_SOURCE)
+    ctx.addIssue({
+      code: "custom",
+      path: ["source"],
+      message: "Build lifecycle activity is recorded only by the build service."
+    });
+  if (record3.objectType !== entry.objectType)
+    ctx.addIssue({
+      code: "custom",
+      path: ["objectType"],
+      message: "Object type must match the activity type."
+    });
+  const paths = Object.keys(record3.diff);
+  if (new Set(record3.changedFields).size !== record3.changedFields.length || paths.length !== record3.changedFields.length || paths.some((path) => !record3.changedFields.includes(path))) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["changedFields"],
+      message: "Changed fields must match the redacted diff paths."
+    });
+  }
+  for (const path of /* @__PURE__ */ new Set([...paths, ...record3.changedFields])) {
+    const classification = Object.hasOwn(entry.fields, path) ? entry.fields[path] : void 0;
+    const value = record3.diff[path];
+    let valid = classification !== void 0 && classification !== "secret";
+    if (classification === "pii") {
+      valid = value !== void 0 && redactedSide(redactedPiiSchema, value.before) && redactedSide(redactedPiiSchema, value.after) && value.changed === true;
+    } else if (classification === "untrusted_text") {
+      valid = value !== void 0 && redactedSide(wrappedUntrustedSchema2, value.before) && redactedSide(wrappedUntrustedSchema2, value.after);
+    }
+    if (!valid)
+      ctx.addIssue({
+        code: "custom",
+        path: ["diff", path],
+        message: "Diff must follow the field classification."
+      });
+  }
+  const result = entry.payload.safeParse(record3.payload);
+  if (!result.success)
+    ctx.addIssue({
+      code: "custom",
+      path: ["payload"],
+      message: "Payload must match the activity type."
+    });
+});
+
 // ../contracts/dist/frontend-product-facts.js
 init_zod();
 var frontendProductFactsSchema = external_exports.object({
@@ -35351,7 +37976,10 @@ var manifestBuildRequestSchema = external_exports.object({
   kind: external_exports.literal("manifest"),
   supersede: external_exports.boolean().nullish(),
   supersessionLane: buildSupersessionLaneSchema.nullish(),
-  orgId: external_exports.string().min(1).nullish(),
+  orgId: external_exports.string().min(1),
+  // Optional (decision L17): Core deploys before build-api and the old
+  // build-api is strict, so Core sends a cause only in a later release.
+  causationId: activityIdSchema.nullish(),
   businessId: external_exports.string().min(1),
   environmentId: external_exports.string().min(1).nullish()
 }).strict();
@@ -35457,7 +38085,9 @@ var frontendBuildRequestBase = {
   kind: external_exports.literal("frontend"),
   supersede: external_exports.boolean().nullish(),
   supersessionLane: buildSupersessionLaneSchema.nullish(),
-  orgId: external_exports.string().min(1).nullish(),
+  orgId: external_exports.string().min(1),
+  // Optional (decision L17); see manifestBuildRequestSchema.
+  causationId: activityIdSchema.nullish(),
   businessId: external_exports.string().min(1),
   environmentId: external_exports.string().min(1).nullish(),
   frontendBuildSecretNames: frontendBuildSecretNamesSchema.optional(),
@@ -35551,6 +38181,248 @@ var amountNanosDecimalSchema = external_exports.string().regex(/^(0|[1-9][0-9]*)
     });
   }
 });
+
+// ../contracts/dist/commerce/releases.js
+init_zod();
+import { createHash } from "node:crypto";
+init_meter_names();
+var commercialArtifactKindSchema = external_exports.enum([
+  "compiled_plan_set",
+  "entitlement",
+  "routes",
+  "route_grants",
+  "frontend_integrations",
+  "measurement_schema",
+  "admission_descriptor",
+  "commercial_policy",
+  "rating_context"
+]);
+var commercialArtifactRefSchema = external_exports.object({
+  kind: commercialArtifactKindSchema,
+  schemaVersion: external_exports.number().int().positive(),
+  contentHash: sha256HashSchema
+}).strict();
+function artifactRefOf(kind) {
+  return external_exports.object({
+    kind: external_exports.literal(kind),
+    schemaVersion: external_exports.number().int().positive(),
+    contentHash: sha256HashSchema
+  }).strict();
+}
+var admissionDescriptorSetRefSchema = external_exports.object({
+  ratingContextVersionId: stableCommerceIdSchema,
+  descriptorSetHash: sha256HashSchema,
+  artifact: artifactRefOf("admission_descriptor"),
+  routeKeys: external_exports.array(servedRouteKeySchema).min(1)
+}).strict().superRefine((value, ctx) => {
+  if (value.descriptorSetHash !== value.artifact.contentHash) {
+    addCommerceIssue(ctx, "descriptorSetHash must equal artifact.contentHash", ["descriptorSetHash"]);
+  }
+  if (!isStrictlySortedUnique(value.routeKeys)) {
+    addCommerceIssue(ctx, "routeKeys must be sorted and unique", [
+      "routeKeys"
+    ]);
+  }
+});
+var compiledPlanReleaseMemberSchema = external_exports.object({
+  compiledPlanId: stableCommerceIdSchema,
+  compiledPlanHash: sha256HashSchema,
+  entitlement: artifactRefOf("entitlement"),
+  routes: artifactRefOf("routes"),
+  routeGrants: artifactRefOf("route_grants"),
+  frontendIntegrations: artifactRefOf("frontend_integrations"),
+  measurementSchema: artifactRefOf("measurement_schema"),
+  admissionDescriptorSets: external_exports.array(admissionDescriptorSetRefSchema),
+  commercialPolicy: artifactRefOf("commercial_policy")
+}).strict().superRefine((value, ctx) => {
+  const contextIds = value.admissionDescriptorSets.map((entry) => entry.ratingContextVersionId);
+  if (!isStrictlySortedUnique(contextIds)) {
+    addCommerceIssue(ctx, "admission descriptor sets must be sorted and unique by rating context", ["admissionDescriptorSets"]);
+  }
+});
+var ratingContextReleaseRefSchema = external_exports.object({
+  ratingContextVersionId: stableCommerceIdSchema,
+  artifact: artifactRefOf("rating_context")
+}).strict();
+var commercialReleaseSubscriberMoveSchema = external_exports.object({
+  policy: subscriberChangePolicySchema.nullable(),
+  applyLimitUpgradesInstantly: external_exports.boolean()
+}).strict();
+var commercialReleaseCommerceSchema = external_exports.record(external_exports.string(), external_exports.unknown());
+var commercialReleaseManifestBodyV1Schema = external_exports.object({
+  schemaVersion: external_exports.literal(1),
+  commerce: commercialReleaseCommerceSchema.optional(),
+  businessId: stableCommerceIdSchema,
+  environmentScope: environmentScopeSchema,
+  compiledPlanSet: external_exports.object({
+    compiledPlanSetId: compiledPlanSetIdSchema,
+    artifact: artifactRefOf("compiled_plan_set"),
+    members: external_exports.array(compiledPlanReleaseMemberSchema).min(1)
+  }).strict(),
+  ratingContexts: external_exports.array(ratingContextReleaseRefSchema),
+  compatibility: external_exports.object({
+    kvKeySchemaVersion: external_exports.number().int().positive(),
+    entitlementSchemaVersion: external_exports.number().int().positive(),
+    usageEventSchemaVersion: external_exports.number().int().positive(),
+    gatewayCommercialSchemaVersion: external_exports.number().int().positive(),
+    ratingEngineVersion: stableCommerceIdSchema
+  }).strict(),
+  subscriberMove: commercialReleaseSubscriberMoveSchema.optional()
+}).strict().superRefine((value, ctx) => {
+  if (value.compiledPlanSet.compiledPlanSetId !== `cps_${value.compiledPlanSet.artifact.contentHash}`) {
+    addCommerceIssue(ctx, "compiledPlanSetId must bind the compiled-plan-set artifact", ["compiledPlanSet", "compiledPlanSetId"]);
+  }
+  const memberIds = value.compiledPlanSet.members.map((member2) => member2.compiledPlanId);
+  if (!isStrictlySortedUnique(memberIds)) {
+    addCommerceIssue(ctx, "compiled plan members must be sorted and unique", [
+      "compiledPlanSet",
+      "members"
+    ]);
+  }
+  const ratingContextIds = value.ratingContexts.map((entry) => entry.ratingContextVersionId);
+  if (!isStrictlySortedUnique(ratingContextIds)) {
+    addCommerceIssue(ctx, "rating contexts must be sorted and unique", [
+      "ratingContexts"
+    ]);
+  }
+  const knownContexts = new Set(ratingContextIds);
+  for (const [memberIndex, member2] of value.compiledPlanSet.members.entries()) {
+    for (const [descriptorIndex, descriptor] of member2.admissionDescriptorSets.entries()) {
+      if (!knownContexts.has(descriptor.ratingContextVersionId)) {
+        addCommerceIssue(ctx, "descriptor references an unknown rating context", [
+          "compiledPlanSet",
+          "members",
+          memberIndex,
+          "admissionDescriptorSets",
+          descriptorIndex,
+          "ratingContextVersionId"
+        ]);
+      }
+    }
+  }
+});
+var COMMERCIAL_RELEASE_MANIFEST_HASH_MISMATCH = "COMMERCIAL_RELEASE_MANIFEST_HASH_MISMATCH";
+var COMMERCIAL_RELEASE_MANIFEST_HASH_DOMAIN = "farthershore:commercial-release-manifest:v1\n";
+function computeCommercialReleaseManifestHash(manifestBody) {
+  const hex3 = createHash("sha256").update(COMMERCIAL_RELEASE_MANIFEST_HASH_DOMAIN, "utf8").update(canonicalize(manifestBody), "utf8").digest("hex");
+  return `sha256_${hex3}`;
+}
+var commercialReleaseVersionSchema = external_exports.object({
+  commercialReleaseVersionId: commercialReleaseVersionIdSchema,
+  manifestHash: sha256HashSchema,
+  manifestBody: commercialReleaseManifestBodyV1Schema
+}).strict().superRefine((value, ctx) => {
+  const computedManifestHash = computeCommercialReleaseManifestHash(value.manifestBody);
+  if (value.manifestHash !== computedManifestHash) {
+    addCommerceIssue(ctx, COMMERCIAL_RELEASE_MANIFEST_HASH_MISMATCH, [
+      "manifestHash"
+    ]);
+  }
+  if (value.commercialReleaseVersionId !== `crv_${value.manifestHash}`) {
+    addCommerceIssue(ctx, "commercial release id must bind the manifest hash", ["commercialReleaseVersionId"]);
+  }
+}).readonly();
+var commercialReleaseActionSchema = external_exports.enum(["PUBLISH", "ROLLBACK"]);
+var MAX_COMMERCIAL_SEQUENCE = BigInt(Number.MAX_SAFE_INTEGER);
+var positiveSequenceDecimalSchema = external_exports.string().regex(/^[1-9][0-9]*$/).superRefine((value, ctx) => {
+  if (/^[1-9][0-9]*$/.test(value) && BigInt(value) > MAX_COMMERCIAL_SEQUENCE) {
+    addCommerceIssue(ctx, "sequenceNumber must not exceed Number.MAX_SAFE_INTEGER");
+  }
+});
+var commercialReleaseGenerationArtifactSchema = external_exports.object({
+  kind: commercialArtifactKindSchema,
+  schemaVersion: external_exports.number().int().positive(),
+  contentHash: sha256HashSchema,
+  payload: external_exports.unknown()
+}).strict();
+var commercialReleaseGenerationCurrentSchema = external_exports.object({
+  sequenceNumber: positiveSequenceDecimalSchema,
+  action: commercialReleaseActionSchema,
+  effectiveAt: commerceTimestampSchema,
+  release: commercialReleaseVersionSchema,
+  artifacts: external_exports.array(commercialReleaseGenerationArtifactSchema)
+}).strict();
+var commercialReleaseGenerationPayloadSchema = external_exports.object({
+  current: commercialReleaseGenerationCurrentSchema.nullable(),
+  /** Exact historical cohorts still referenced by active subscriber S rows. */
+  retained: external_exports.array(commercialReleaseGenerationCurrentSchema)
+}).strict();
+var releaseLogEntrySchema = external_exports.object({
+  id: stableCommerceIdSchema,
+  businessId: stableCommerceIdSchema,
+  environmentScope: environmentScopeSchema,
+  sequenceNumber: positiveSequenceDecimalSchema,
+  action: commercialReleaseActionSchema,
+  fromReleaseVersionId: commercialReleaseVersionIdSchema.nullable(),
+  toReleaseVersionId: commercialReleaseVersionIdSchema,
+  compiledPlanSetId: compiledPlanSetIdSchema,
+  releaseManifestHash: sha256HashSchema,
+  effectiveAt: commerceTimestampSchema,
+  reason: external_exports.string().min(1).max(1024).optional(),
+  actorType: stableCommerceKeySchema,
+  actorId: stableCommerceIdSchema
+}).strict().superRefine((value, ctx) => {
+  if (value.action === "ROLLBACK" && value.fromReleaseVersionId === null) {
+    addCommerceIssue(ctx, "rollback requires fromReleaseVersionId", [
+      "fromReleaseVersionId"
+    ]);
+  }
+  if (value.fromReleaseVersionId !== null && value.fromReleaseVersionId === value.toReleaseVersionId) {
+    addCommerceIssue(ctx, "source and target releases must differ", [
+      "toReleaseVersionId"
+    ]);
+  }
+}).readonly();
+var commercialReleasePointerV1Schema = external_exports.object({
+  pointerSchemaVersion: external_exports.literal(1),
+  businessId: stableCommerceIdSchema,
+  environmentScope: environmentScopeSchema,
+  sequenceNumber: external_exports.number().int().positive().safe(),
+  action: commercialReleaseActionSchema,
+  fromReleaseVersionId: commercialReleaseVersionIdSchema.nullable(),
+  toReleaseVersionId: commercialReleaseVersionIdSchema,
+  compiledPlanSetId: compiledPlanSetIdSchema,
+  releaseManifestHash: sha256HashSchema,
+  releaseLogId: stableCommerceIdSchema
+}).strict();
+var commercialReleasePromotedPointerV1Schema = commercialReleasePointerV1Schema.extend({
+  candidateContentHash: sha256HashSchema
+});
+var commercialReleaseCurrentPointerV1Schema = commercialReleasePromotedPointerV1Schema.extend({
+  promotedContentHash: sha256HashSchema
+});
+var commercialReleaseAbandonmentV1Schema = external_exports.object({
+  pointerSchemaVersion: external_exports.literal(1),
+  businessId: stableCommerceIdSchema,
+  environmentScope: environmentScopeSchema,
+  sequenceNumber: external_exports.number().int().positive().safe(),
+  releaseVersionId: commercialReleaseVersionIdSchema,
+  candidateContentHash: sha256HashSchema,
+  reason: stableCommerceKeySchema
+}).strict();
+var COMMERCIAL_RELEASE_DOCTRINE = Object.freeze({
+  VERIFIED_ACTIVE: "verified-active",
+  VERIFIED_STALE_BOUNDED: "verified-stale-bounded",
+  UNPROVABLE_CLOSED: "unprovable-closed"
+});
+var releaseMembershipSchema = external_exports.object({
+  businessId: stableCommerceIdSchema,
+  environmentScope: environmentScopeSchema,
+  releaseVersionId: commercialReleaseVersionIdSchema,
+  ratingContextVersionId: stableCommerceIdSchema,
+  ratingContextHash: sha256HashSchema,
+  compiledPlanId: stableCommerceIdSchema,
+  routeKey: servedRouteKeySchema,
+  descriptorSetHash: sha256HashSchema,
+  compiledPlanSetId: compiledPlanSetIdSchema,
+  releaseManifestHash: sha256HashSchema,
+  /**
+   * Compile-time DECLARED per-measure unit maxima for this route
+   * (maxOutputUnits, route caps). Informational: reported usage bills as
+   * reported. The gateway's output clamp reads `maxOutputUnits` from them.
+   */
+  declaredBounds: meterNameRecordSchema(external_exports.string().regex(/^[1-9][0-9]*$/), stableCommerceKeySchema).optional()
+}).strict().readonly();
 
 // ../contracts/dist/commerce/admission-descriptor.js
 init_zod();
@@ -36293,6 +39165,31 @@ var testOrgUnitBalanceBookSchema = external_exports.object({
   }).strict())
 }).strict();
 
+// ../contracts/dist/manifest/builder-name.js
+init_match();
+
+// ../contracts/dist/webhooks/standard-webhooks.js
+var WEBHOOK_SECRET_PREFIX = "fswh_";
+
+// ../contracts/dist/manifest/builder-name.js
+var SECRET_PREFIXES = [
+  "sk_live_",
+  "sk_test_",
+  "rk_live_",
+  "rk_test_",
+  "pk_live_",
+  "whsec_",
+  "ghp_",
+  "gho_",
+  "ghs_",
+  "ghu_",
+  "github_pat_",
+  "xoxb-",
+  "xoxp-",
+  ...Object.values(SECRET_KEY_PREFIXES2),
+  WEBHOOK_SECRET_PREFIX
+];
+
 // ../contracts/dist/environment-name.js
 init_zod();
 var environmentNameSchema = external_exports.string().min(1).max(63).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, "Environment names must be lowercase slugs").refine((name) => !["production", "prod", "main"].includes(name), "Reserved environment name");
@@ -36304,6 +39201,168 @@ var environmentBranchSchema = external_exports.string().refine((branch) => {
 
 // ../contracts/dist/index.js
 init_billing_months();
+
+// ../contracts/dist/product-costs.js
+init_zod();
+var PRODUCT_COSTS_VERSION2 = 1;
+var PRODUCT_COST_LIMITS2 = {
+  inBandCount: 20,
+  inBandBytes: 4096,
+  batchCount: 500,
+  batchBytes: 256 * 1024,
+  categoryChars: 64,
+  providerChars: 128,
+  modelChars: 128,
+  quantityKeyChars: 64,
+  quantityCount: 4,
+  requestIdChars: 128
+};
+var PRODUCT_COST_ERROR_CODES = {
+  invalidCostId: "invalid_event_id",
+  invalidCostCategory: "invalid_cost_category",
+  invalidCostQuantity: "invalid_cost_quantity",
+  invalidCostAmount: "invalid_cost_amount",
+  invalidCostCurrency: "invalid_cost_currency",
+  invalidCostTime: "invalid_event_time",
+  tooManyCosts: "too_many_costs",
+  costsTooLarge: "costs_too_large",
+  missingCustomer: "missing_customer",
+  invalidSignature: "invalid_signature",
+  invalidBatch: "invalid_batch"
+};
+var encoder = new TextEncoder();
+var bytes = (value) => encoder.encode(JSON.stringify(value)).length;
+var categorySchema = external_exports.string().min(1).max(PRODUCT_COST_LIMITS2.categoryChars).regex(/^[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)*$/);
+var labelSchema = external_exports.string().min(1).max(PRODUCT_COST_LIMITS2.providerChars).refine((value) => value.trim() === value && value.length <= PRODUCT_COST_LIMITS2.providerChars);
+var amountPattern = /^(0|[1-9][0-9]*)(\.[0-9]{1,6})?$/;
+function costAmountMicros2(amount3) {
+  if (!amountPattern.test(amount3))
+    throw new RangeError("Invalid cost amount");
+  const [whole, fraction = ""] = amount3.split(".");
+  const amountMicros = BigInt(whole) * 1000000n + BigInt(fraction.padEnd(6, "0"));
+  if (amountMicros > BigInt(Number.MAX_SAFE_INTEGER))
+    throw new RangeError("Cost amount exceeds the safe integer range");
+  return Number(amountMicros);
+}
+var amountSchema = external_exports.string().regex(amountPattern).refine((amount3) => {
+  try {
+    costAmountMicros2(amount3);
+    return true;
+  } catch {
+    return false;
+  }
+});
+var productCostQuantitiesSchema = ownKeyRecord(external_exports.number().finite().nonnegative(), external_exports.string().min(1).max(PRODUCT_COST_LIMITS2.quantityKeyChars).regex(/^[a-z][a-z0-9_]*$/)).refine((value) => {
+  const prototype = Object.getPrototypeOf(value);
+  const count = Object.keys(value).length;
+  return (prototype === Object.prototype || prototype === null) && count >= 1 && count <= PRODUCT_COST_LIMITS2.quantityCount;
+});
+var reportedProductCostSchema = external_exports.object({
+  id: external_exports.string().regex(/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/),
+  category: categorySchema,
+  provider: labelSchema.optional(),
+  model: labelSchema.optional(),
+  quantities: productCostQuantitiesSchema.optional(),
+  amount: amountSchema.optional(),
+  currency: external_exports.string().regex(/^[A-Z]{3}$/).optional(),
+  /** Epoch milliseconds, a safe nonnegative integer. No clock inference. */
+  at: external_exports.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).optional()
+}).strict().refine((cost) => cost.quantities !== void 0 || cost.amount !== void 0).refine((cost) => cost.amount === void 0 === (cost.currency === void 0));
+var inBandProductCostsSchema = external_exports.array(reportedProductCostSchema).max(PRODUCT_COST_LIMITS2.inBandCount).refine((costs) => bytes(costs) <= PRODUCT_COST_LIMITS2.inBandBytes);
+var inBandProductCostsEnvelopeSchema = external_exports.object({
+  costsVersion: external_exports.literal(PRODUCT_COSTS_VERSION2),
+  costs: inBandProductCostsSchema
+}).strict();
+var batchProductCostSchema = reportedProductCostSchema.safeExtend({
+  customer: external_exports.string().min(1).refine((value) => value.trim() === value),
+  requestId: external_exports.string().max(PRODUCT_COST_LIMITS2.requestIdChars).refine((value) => value.length <= PRODUCT_COST_LIMITS2.requestIdChars).optional()
+});
+
+// ../contracts/dist/product-events.js
+init_zod();
+
+// ../contracts/dist/product-event-schema.js
+init_zod();
+var PRODUCT_EVENTS_VERSION2 = 1;
+var PRODUCT_EVENT_LIMITS2 = {
+  inBandCount: 20,
+  inBandBytes: 8 * 1024,
+  batchCount: 500,
+  batchBytes: 256 * 1024,
+  nameChars: 64,
+  propertyKeyChars: 128,
+  propertyStringChars: 256,
+  propertiesBytes: 2 * 1024
+};
+var PRODUCT_EVENT_ERROR_CODES = {
+  invalidEventId: "invalid_event_id",
+  invalidEventName: "invalid_event_name",
+  invalidEventProperty: "invalid_event_property",
+  invalidEventTime: "invalid_event_time",
+  tooManyEvents: "too_many_events",
+  eventsTooLarge: "events_too_large",
+  missingCustomer: "missing_customer",
+  invalidSignature: "invalid_signature",
+  invalidBatch: "invalid_batch"
+};
+var encoder2 = new TextEncoder();
+var bytes2 = (value) => encoder2.encode(JSON.stringify(value)).length;
+var chars = (value) => value.length;
+var nameSchema = external_exports.string().min(1).max(PRODUCT_EVENT_LIMITS2.nameChars).regex(/^[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)*$/);
+var propertyKeySchema = external_exports.string().min(1).max(PRODUCT_EVENT_LIMITS2.propertyKeyChars).refine((key2) => key2.trim() === key2);
+var productEventPropertiesSchema = ownKeyRecord(external_exports.union([
+  external_exports.string().refine((value) => chars(value) <= PRODUCT_EVENT_LIMITS2.propertyStringChars),
+  external_exports.number().finite(),
+  external_exports.boolean()
+]), propertyKeySchema).refine((value) => {
+  const prototype = Object.getPrototypeOf(value);
+  return (prototype === Object.prototype || prototype === null) && bytes2(value) <= PRODUCT_EVENT_LIMITS2.propertiesBytes;
+});
+var reportedProductEventSchema = external_exports.object({
+  id: external_exports.string().regex(/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/),
+  name: nameSchema,
+  /** Epoch milliseconds, a safe nonnegative integer, matching receivedAt in existing envelopes. No clock inference. */
+  at: external_exports.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).optional(),
+  properties: productEventPropertiesSchema.optional()
+}).strict();
+var inBandProductEventsSchema = external_exports.array(reportedProductEventSchema).max(PRODUCT_EVENT_LIMITS2.inBandCount).refine((events) => bytes2(events) <= PRODUCT_EVENT_LIMITS2.inBandBytes);
+var inBandProductEventsEnvelopeSchema = external_exports.object({
+  eventsVersion: external_exports.literal(PRODUCT_EVENTS_VERSION2),
+  events: inBandProductEventsSchema
+}).strict();
+
+// ../contracts/dist/product-events.js
+var PRODUCT_EVENTS_SIGNED_WINDOW_MS2 = (60 + RUNTIME_CLOCK_SKEW_SECONDS) * 1e3;
+var encoder3 = new TextEncoder();
+var bytes3 = (value) => encoder3.encode(JSON.stringify(value)).length;
+var batchProductEventSchema = reportedProductEventSchema.extend({
+  customer: external_exports.string().min(1).refine((value) => value.trim() === value)
+});
+var productEventsBatchSchema = external_exports.object({
+  eventsVersion: external_exports.literal(PRODUCT_EVENTS_VERSION2),
+  /** Epoch milliseconds. Receivers must enforce freshness and credential business/environment scope. */
+  issuedAt: external_exports.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
+  events: external_exports.array(batchProductEventSchema).max(PRODUCT_EVENT_LIMITS2.batchCount),
+  costsVersion: external_exports.literal(PRODUCT_COSTS_VERSION2).optional(),
+  costs: external_exports.array(batchProductCostSchema).max(PRODUCT_COST_LIMITS2.batchCount).optional()
+}).strict().refine((body) => body.costs === void 0 === (body.costsVersion === void 0)).refine((body) => bytes3(body) <= PRODUCT_EVENT_LIMITS2.batchBytes);
+var productEventsBatchResponseSchema = external_exports.object({
+  accepted: external_exports.number().int().nonnegative(),
+  rejected: external_exports.array(external_exports.object({
+    index: external_exports.number().int().nonnegative(),
+    code: external_exports.enum(PRODUCT_EVENT_ERROR_CODES),
+    message: external_exports.string()
+  }).strict()),
+  quarantined: external_exports.number().int().nonnegative(),
+  costs: external_exports.object({
+    accepted: external_exports.number().int().nonnegative(),
+    rejected: external_exports.array(external_exports.object({
+      index: external_exports.number().int().nonnegative(),
+      code: external_exports.enum(PRODUCT_COST_ERROR_CODES),
+      message: external_exports.string()
+    }).strict())
+  }).strict().optional()
+}).strict();
 
 // ../contracts/dist/backend-connections.js
 init_zod();
@@ -36412,146 +39471,6 @@ var tunnelEntitlementSchema = external_exports.object({
   businessScoped: external_exports.boolean()
 }).strict();
 
-// src/core/errors.ts
-var FartherShoreError = class extends Error {
-  code;
-  /** The HTTP status to answer with, or `null` for a non-HTTP code. */
-  status;
-  /** Present only on a self-minted plan-limit denial. */
-  limitDescriptor;
-  /**
-   * Extra scalar fields the adapters merge into the `{ error: <code> }`
-   * answer. `route_unknown` uses it to name the `routeId` that was not
-   * served: the one fact that tells a stale cache from a real denial.
-   */
-  details;
-  constructor(code, message, options = {}) {
-    if (options.cause === void 0) {
-      super(message);
-    } else {
-      super(message, { cause: options.cause });
-    }
-    this.name = "FartherShoreError";
-    this.code = code;
-    if (options.status === void 0) {
-      this.status = statusForCode(code);
-    } else {
-      this.status = options.status;
-    }
-    if (options.limitDescriptor !== void 0) {
-      this.limitDescriptor = options.limitDescriptor;
-    }
-    if (options.details !== void 0) {
-      this.details = options.details;
-    }
-  }
-};
-var FartherShorePermissionError = class extends FartherShoreError {
-  /** The permission key that was required but not held. */
-  requiredPermission;
-  constructor(requiredPermission, message) {
-    super(
-      ErrorCode.PERMISSION_DENIED,
-      message ?? `missing required permission: ${requiredPermission}`
-    );
-    this.name = "FartherShorePermissionError";
-    this.requiredPermission = requiredPermission;
-  }
-};
-function invalidConfiguration(message) {
-  return new FartherShoreError(ErrorCode.INVALID_CONFIGURATION, message);
-}
-
-// src/core/logger.ts
-var consoleLogger = {
-  warn(message, fields) {
-    if (fields === void 0) {
-      console.warn(message);
-      return;
-    }
-    console.warn(message, fields);
-  }
-};
-
-// src/response-metering.ts
-var RESPONSE_METERING_HEADERS = RUNTIME_RESPONSE_METERING_CONTRACT.headers;
-var devMeteringHooks = null;
-function __setDevMeteringHooks(hooks) {
-  devMeteringHooks = hooks;
-}
-var METERING_PAYLOAD_HEADER = RESPONSE_METERING_HEADERS.payload;
-var METERING_SIGNATURE_HEADER = RESPONSE_METERING_HEADERS.signature;
-var METERING_TOKEN_HEADER = RESPONSE_METERING_HEADERS.token;
-var MeteringError = class extends FartherShoreError {
-  constructor(code, message) {
-    super(code, message);
-    this.name = "MeteringError";
-  }
-};
-async function computeMeteringHeaders(payload, options = {}) {
-  try {
-    const token2 = resolveTokenSoft(options);
-    if (!token2) {
-      skip(`${SECRET_KEY_ENV} is not set`, options);
-      return {};
-    }
-    const json3 = JSON.stringify(payload);
-    const signature = await signPayload(json3, token2);
-    devMeteringHooks?.record?.(payload, options.requestId);
-    return {
-      [METERING_PAYLOAD_HEADER]: json3,
-      [METERING_SIGNATURE_HEADER]: signature,
-      [METERING_TOKEN_HEADER]: token2
-    };
-  } catch (error62) {
-    skip(errorMessage(error62), options);
-    return {};
-  }
-}
-function skip(reason, options) {
-  if (options.onSkip) {
-    options.onSkip(reason);
-  } else {
-    (options.logger ?? consoleLogger).warn(
-      `metering headers skipped: ${reason}`
-    );
-  }
-  devMeteringHooks?.onSkip?.(reason, options.requestId);
-}
-function resolveTokenSoft(options) {
-  return options.token ?? options.env?.[SECRET_KEY_ENV] ?? processEnv(SECRET_KEY_ENV) ?? devMeteringHooks?.fallbackToken?.();
-}
-function processEnv(key2) {
-  const maybeProcess = globalThis.process;
-  return maybeProcess?.env?.[key2];
-}
-async function signPayload(payload, token2) {
-  const key2 = await crypto.subtle.importKey(
-    "raw",
-    new TextEncoder().encode(token2),
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["sign"]
-  );
-  const signature = await crypto.subtle.sign("HMAC", key2, bytesOf(payload));
-  return base64url3(new Uint8Array(signature));
-}
-function bytesOf(payload) {
-  if (typeof payload === "string") return new TextEncoder().encode(payload);
-  return new Uint8Array(payload);
-}
-function errorMessage(error62) {
-  if (error62 instanceof Error) return error62.message;
-  return String(error62);
-}
-function base64url3(bytes) {
-  let binary = "";
-  for (const byte of bytes) {
-    binary += String.fromCharCode(byte);
-  }
-  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-}
-
 // src/core/units-consumed.ts
 var MAX_UNITS_CONSUMED_ENTRIES2 = 16;
 var SCALE = 9;
@@ -36659,6 +39578,46 @@ function createDevGateway(options) {
   const backendId = options.backendId ?? "be_dev";
   const reportUsageEvents = [];
   const meteringCredential = options.keys.secretKey;
+  const productEventsBatches = [];
+  const productEvents = [];
+  const productCosts = [];
+  const acceptResponse = async (headers, request) => {
+    const body = headers.get(METERING_PAYLOAD_HEADER);
+    if (!body || headers.get(METERING_SIGNATURE_HEADER) !== await signPayload(body, meteringCredential)) {
+      throw new ProductEventError(
+        ProductEventErrorCode.INVALID_SIGNATURE,
+        "Response signature does not match the configured dev credential."
+      );
+    }
+    const payload = JSON.parse(body);
+    if (payload.method !== request.method.toUpperCase() || payload.path !== request.path) {
+      throw new ProductEventError(
+        ProductEventErrorCode.INVALID_BATCH,
+        "Response does not match the originating request."
+      );
+    }
+    if (payload.events !== void 0 || payload.eventsVersion !== void 0) {
+      const envelope = {
+        eventsVersion: payload.eventsVersion,
+        events: payload.events
+      };
+      validateInBandProductEvents(envelope);
+      productEvents.push(...envelope.events);
+    }
+    if (payload.costs !== void 0 || payload.costsVersion !== void 0) {
+      if (payload.costsVersion !== 1 || !payload.costs)
+        throw new ProductCostError(
+          ProductEventErrorCode.INVALID_BATCH,
+          "Supply versioned costs."
+        );
+      validateInBandProductCosts({
+        costsVersion: payload.costsVersion,
+        costs: payload.costs
+      });
+      productCosts.push(...payload.costs);
+    }
+    return payload;
+  };
   const bootstrap = {
     business: { id: businessId, slug: options.businessSlug ?? "dev-business" },
     backend: {
@@ -36701,18 +39660,18 @@ function createDevGateway(options) {
       perEventMax: 0
     },
     transport: { mode: "direct", runner: null },
-    routes: (options.routeIds ?? []).map((id) => ({
-      id,
+    routes: (options.routeIds ?? []).map((id2) => ({
+      id: id2,
       method: "POST",
-      path: `/${id}`,
+      path: `/${id2}`,
       backendId
     })),
     policyVersion: "pv_dev",
     lock: {
       surfaceHash: surfaceHash2(
-        (options.routeIds ?? []).map((id) => ({
+        (options.routeIds ?? []).map((id2) => ({
           method: "POST",
-          path: `/${id}`
+          path: `/${id2}`
         }))
       ),
       lockVersion: 1
@@ -36721,6 +39680,34 @@ function createDevGateway(options) {
   };
   const fetchImpl = async (input2, init) => {
     const url2 = requestUrl(input2);
+    if (new URL(url2).pathname === PRODUCT_EVENTS_HTTP.path) {
+      const request = new Request(input2, init);
+      if (request.method !== PRODUCT_EVENTS_HTTP.method)
+        return json2({ error: ProductEventErrorCode.INVALID_BATCH }, 405);
+      try {
+        const batch = await verifyProductEventsBody(
+          await request.text(),
+          request.headers,
+          meteringCredential
+        );
+        productEventsBatches.push(batch);
+        return json2(
+          {
+            accepted: batch.events.length,
+            rejected: [],
+            quarantined: 0,
+            ...batch.costs && {
+              costs: { accepted: batch.costs.length, rejected: [] }
+            }
+          },
+          202
+        );
+      } catch (error62) {
+        if (error62 instanceof ProductEventError)
+          return json2({ error: error62.code, message: error62.message }, 400);
+        return json2({ error: ProductEventErrorCode.INVALID_BATCH }, 400);
+      }
+    }
     if (url2.includes(RUNTIME_PATHS.bootstrap)) {
       return json2(bootstrap);
     }
@@ -36771,6 +39758,10 @@ function createDevGateway(options) {
     fetchImpl,
     bootstrap,
     reportUsageEvents,
+    productEventsBatches,
+    productEvents,
+    productCosts,
+    acceptResponse,
     businessId,
     backendId
   };
@@ -36779,9 +39770,9 @@ function requestUrl(input2) {
   if (typeof input2 === "string" || input2 instanceof URL) return String(input2);
   return input2.url;
 }
-function stripProto(record2) {
+function stripProto(record3) {
   return Object.fromEntries(
-    Object.entries(record2).filter(([key2]) => key2 !== "__proto__")
+    Object.entries(record3).filter(([key2]) => key2 !== "__proto__")
   );
 }
 function json2(body, status = 200) {
@@ -36805,8 +39796,8 @@ async function validPostStreamAttestation(event, rawBody, headers, credential) {
       return false;
     const expected2 = await signPayload(rawBody, credential);
     const received2 = Buffer.from(header, "utf8");
-    const bytes = Buffer.from(expected2, "utf8");
-    return received2.length === bytes.length && timingSafeEqual(received2, bytes);
+    const bytes4 = Buffer.from(expected2, "utf8");
+    return received2.length === bytes4.length && timingSafeEqual(received2, bytes4);
   }
   if (event.signature === void 0) return false;
   const unsigned = {};
@@ -37278,7 +40269,7 @@ var BootstrapClient = class {
       );
     }
     const body = await readBoundedJson(response);
-    if (!Array.isArray(body.backendIds) || body.backendIds.length === 0 || body.backendIds.some((id) => typeof id !== "string" || id.length === 0) || !body.backendIds.includes(body.backend.id)) {
+    if (!Array.isArray(body.backendIds) || body.backendIds.length === 0 || body.backendIds.some((id2) => typeof id2 !== "string" || id2.length === 0) || !body.backendIds.includes(body.backend.id)) {
       throw new FartherShoreError(
         ErrorCode.JWKS_UNAVAILABLE,
         "bootstrap response must include backendIds containing backend.id"
@@ -37398,10 +40389,10 @@ async function verifyWebhookFor(input2, ownKeyId, roots) {
   const h = WEBHOOK_SIGNING_HEADER_NAMES;
   const signature = headerOf(input2.headers, h.signature);
   const certificate = headerOf(input2.headers, h.certificate);
-  const id = headerOf(input2.headers, h.webhookId);
+  const id2 = headerOf(input2.headers, h.webhookId);
   const timestampRaw = headerOf(input2.headers, h.timestamp);
   const keyIdsRaw = headerOf(input2.headers, h.keyIds);
-  if (!signature || !certificate || !id || !timestampRaw || !keyIdsRaw) {
+  if (!signature || !certificate || !id2 || !timestampRaw || !keyIdsRaw) {
     return refusal(
       WebhookVerificationReason.MISSING_HEADERS,
       WebhookVerificationReason.MISSING_HEADERS
@@ -37421,14 +40412,14 @@ async function verifyWebhookFor(input2, ownKeyId, roots) {
       "malformed_body"
     );
   }
-  let bytes = input2.body;
-  if (typeof bytes === "string") bytes = new TextEncoder().encode(bytes);
-  const bodyHash = await hashBody2(bytes);
-  const timestamp2 = Number(timestampRaw);
+  let bytes4 = input2.body;
+  if (typeof bytes4 === "string") bytes4 = new TextEncoder().encode(bytes4);
+  const bodyHash = await hashBody2(bytes4);
+  const timestamp3 = Number(timestampRaw);
   const result = await checkWebhookV2({
     signed: {
-      webhookId: id,
-      timestamp: timestamp2,
+      webhookId: id2,
+      timestamp: timestamp3,
       businessId: claims.businessId,
       environmentId: claims.environmentId ?? "",
       eventType: claims.type,
@@ -37449,7 +40440,7 @@ async function verifyWebhookFor(input2, ownKeyId, roots) {
       result.code
     );
   }
-  return { ok: true, id, timestamp: timestamp2, ...claims };
+  return { ok: true, id: id2, timestamp: timestamp3, ...claims };
 }
 function envelopeClaims(body) {
   let parsed;
@@ -37630,9 +40621,9 @@ function createWebhookHandler(options) {
       return { status: 400, kind: WEBHOOK_REJECTED, rejection };
     }
     const type = envelope.type;
-    const id = envelope.id;
+    const id2 = envelope.id;
     const delivery = {
-      webhookId: id,
+      webhookId: id2,
       signedAt: new Date(verified.timestamp * 1e3)
     };
     if (isWebhookEventType(type)) {
@@ -37650,16 +40641,16 @@ function createWebhookHandler(options) {
     if (store) {
       let claim2;
       try {
-        claim2 = await store.claim(id);
+        claim2 = await store.claim(id2);
       } catch {
-        return { status: 503, kind: ErrorCode.STORE_UNAVAILABLE, id, type };
+        return { status: 503, kind: ErrorCode.STORE_UNAVAILABLE, id: id2, type };
       }
       if (claim2.outcome === WebhookClaimState.PROCESSED) {
-        runObserver(options.onDuplicate, { id, type });
-        return { status: 200, kind: WebhookOutcome.DUPLICATE, id, type };
+        runObserver(options.onDuplicate, { id: id2, type });
+        return { status: 200, kind: WebhookOutcome.DUPLICATE, id: id2, type };
       }
       if (claim2.outcome === WebhookClaimState.IN_FLIGHT) {
-        return { status: 503, kind: ErrorCode.IN_FLIGHT, id, type };
+        return { status: 503, kind: ErrorCode.IN_FLIGHT, id: id2, type };
       }
       if (claim2.outcome === WebhookClaimState.FRESH && typeof claim2.token === "string") {
         token2 = claim2.token;
@@ -37668,22 +40659,22 @@ function createWebhookHandler(options) {
     const settle2 = async (outcome) => {
       if (!store || token2 === void 0) return;
       try {
-        await store.settle(id, token2, outcome);
+        await store.settle(id2, token2, outcome);
       } catch {
       }
     };
     if (!isWebhookEventType(type)) {
       try {
-        await options.onUnknown?.({ id, type, body: parsed });
+        await options.onUnknown?.({ id: id2, type, body: parsed });
       } catch {
       }
       await settle2(WebhookSettlement.PROCESSED);
-      return { status: 200, kind: WebhookOutcome.UNKNOWN_TYPE, id, type };
+      return { status: 200, kind: WebhookOutcome.UNKNOWN_TYPE, id: id2, type };
     }
     const handler = options.on[type];
     if (!handler) {
       await settle2(WebhookSettlement.PROCESSED);
-      return { status: 200, kind: WebhookOutcome.IGNORED, id, type };
+      return { status: 200, kind: WebhookOutcome.IGNORED, id: id2, type };
     }
     try {
       const event = envelope;
@@ -37699,10 +40690,10 @@ function createWebhookHandler(options) {
       );
     } catch (error62) {
       await settle2(WebhookSettlement.RELEASE);
-      return { status: 500, kind: ErrorCode.HANDLER_ERROR, id, type, error: error62 };
+      return { status: 500, kind: ErrorCode.HANDLER_ERROR, id: id2, type, error: error62 };
     }
     await settle2(WebhookSettlement.PROCESSED);
-    return { status: 200, kind: WebhookOutcome.HANDLED, id, type };
+    return { status: 200, kind: WebhookOutcome.HANDLED, id: id2, type };
   }
   return {
     handle,
@@ -38035,15 +41026,58 @@ var webhookEnvelopeSchema = external_exports.discriminatedUnion("type", [
 var MEASUREMENTS_VERSION = 1;
 var KEY_RE = /^[a-z0-9_]{1,64}$/;
 var DIMENSION_VALUE_RE = /^[\w.:-]{1,128}$/;
+var REPORTER_TRANSITIONS = {
+  open: { stamp: "stamped", enqueue: "post_stream_pending", finish: "open" },
+  stamped: { stamp: "stamped", finish: "stamped" },
+  post_stream_pending: { flush: "finalized", finish: "post_stream_pending" },
+  finalized: { finish: "finalized" }
+};
 function createReportFn(channels) {
+  let phase = "open";
+  const transition = (event) => {
+    const next = REPORTER_TRANSITIONS[phase][event];
+    if (next) {
+      phase = next;
+      channels.onPhaseChange?.(phase);
+    }
+  };
+  channels.onPhaseChange?.(phase);
+  let stampedCosts = [];
+  let stampedEvents = [];
+  const createCost = createProductCostFactory();
+  const createEvent = createProductEventFactory();
   let stampedMeasurements = [];
   let stampedUnits;
   const hasStamped = () => stampedMeasurements.length > 0 || stampedUnits !== void 0;
   let inBandTail = Promise.resolve();
-  let postStreamFinalized = false;
   let pendingPostStreamBatch = null;
+  channels.responseSink?.onFinish?.(() => {
+    if (!hasStamped()) {
+      const abandonedEvents = stampedEvents.length;
+      const abandonedCosts = stampedCosts.length;
+      stampedEvents = [];
+      stampedCosts = [];
+      transition("finish");
+      for (const [kind, count] of [
+        ["events", abandonedEvents],
+        ["costs", abandonedCosts]
+      ]) {
+        if (count) {
+          safeWarn(
+            () => channels.onWarn?.(
+              `analytics ${kind} were not sent: use events.sign() and events.send() for responses without in-band usage.`
+            )
+          );
+        }
+      }
+    }
+    transition("finish");
+  });
   const deliverPostStream = async (reported, units) => {
     if (pendingPostStreamBatch) {
+      checkMeasurementCount(
+        pendingPostStreamBatch.measurements.length + reported.length
+      );
       if (pendingPostStreamBatch.measurements.length > 0 && reported.some(
         (measurement) => !dimsEqual(
           pendingPostStreamBatch.measurements[0]?.dims,
@@ -38063,7 +41097,7 @@ function createReportFn(channels) {
       pendingPostStreamBatch.measurements.push(...reported);
       return pendingPostStreamBatch.flush;
     }
-    if (postStreamFinalized) {
+    if (phase === "finalized") {
       return {
         ok: false,
         transport: Transport.POST_STREAM,
@@ -38077,28 +41111,33 @@ function createReportFn(channels) {
         reason: "this request already reported in-band; every report on one request must share the stamped aggregate (before the response is sent)"
       };
     }
-    postStreamFinalized = true;
+    transition("enqueue");
     const batch = {
       measurements: [...reported],
       unitsConsumed: units,
       flush: void 0
     };
-    batch.flush = new Promise((resolve) => setTimeout(resolve, 0)).then(
-      async () => {
+    batch.flush = new Promise((resolve, reject) => {
+      setTimeout(() => {
         pendingPostStreamBatch = null;
+        transition("flush");
         const delivery = {
           measurements: batch.measurements
         };
-        if (batch.unitsConsumed) {
-          delivery.unitsConsumed = batch.unitsConsumed;
-        }
-        const result = await channels.postStream(delivery);
-        if (result.ok) {
-          return { ok: true, transport: Transport.POST_STREAM };
-        }
-        return postStreamFailure(result);
-      }
-    );
+        if (batch.unitsConsumed) delivery.unitsConsumed = batch.unitsConsumed;
+        void Promise.resolve().then(() => channels.postStream(delivery)).then((result) => {
+          if (result.ok) {
+            resolve({ ok: true, transport: Transport.POST_STREAM });
+            return;
+          }
+          resolve(postStreamFailure(result));
+          const code = result.code || "delivery_failed";
+          safeWarn(
+            () => channels.onWarn?.(`post_stream usage delivery failed: ${code}`)
+          );
+        }, reject);
+      }, 0);
+    });
     pendingPostStreamBatch = batch;
     return batch.flush;
   };
@@ -38106,12 +41145,13 @@ function createReportFn(channels) {
     const run = inBandTail.then(async () => {
       const sink = channels.responseSink;
       if (!sink || !channels.request || !sink.canStampHeaders()) return null;
-      if (postStreamFinalized) return null;
+      if (phase === "post_stream_pending" || phase === "finalized") return null;
       if (stampedMeasurements.length > 0 && reported.some(
         (measurement) => !dimsEqual(stampedMeasurements[0].dims, measurement.dims)
       )) {
         return null;
       }
+      checkMeasurementCount(stampedMeasurements.length + reported.length);
       const measurements = [...stampedMeasurements, ...reported];
       const unitsConsumed = sumUnitsConsumed(stampedUnits, units);
       const payload = buildInBandPayload(
@@ -38119,6 +41159,14 @@ function createReportFn(channels) {
         measurements,
         unitsConsumed
       );
+      if (stampedEvents.length > 0) {
+        payload.eventsVersion = PRODUCT_EVENTS_VERSION;
+        payload.events = stampedEvents;
+      }
+      if (stampedCosts.length > 0) {
+        payload.costsVersion = PRODUCT_COSTS_VERSION;
+        payload.costs = stampedCosts;
+      }
       const headers = await channels.computeHeaders(payload);
       if (Object.keys(headers).length === 0 || !sink.canStampHeaders()) {
         return null;
@@ -38126,6 +41174,7 @@ function createReportFn(channels) {
       sink.stampHeaders(headers);
       stampedMeasurements = measurements;
       stampedUnits = unitsConsumed;
+      transition("stamp");
       return { ok: true, transport: Transport.RESPONSE_HEADERS };
     });
     inBandTail = run.then(
@@ -38134,7 +41183,7 @@ function createReportFn(channels) {
     );
     return run;
   };
-  return async (input2) => {
+  const report = async (input2) => {
     const inputs = reportInputs(input2);
     if (inputs.length === 0) {
       throw new MeteringError(
@@ -38143,6 +41192,7 @@ function createReportFn(channels) {
       );
     }
     const measurements = inputs.filter((entry) => !isUnitsOnly(entry)).map(validateMeasurement);
+    checkMeasurementCount(measurements.length);
     const units = sumUnitsConsumed(...inputs.map(validatedUnitsOf));
     for (const measurement of measurements) {
       if (!dimsEqual(measurements[0].dims, measurement.dims)) {
@@ -38156,12 +41206,116 @@ function createReportFn(channels) {
     if (inBand) return inBand;
     return deliverPostStream(measurements, units);
   };
+  const stampAnalytics = async (payload, kind) => {
+    try {
+      const headers = await channels.computeHeaders(payload);
+      const sink = channels.responseSink;
+      if (!sink?.canStampHeaders() || Object.keys(headers).length === 0) {
+        throw new Error("headers unavailable");
+      }
+      sink.stampHeaders(headers);
+    } catch {
+      const message = "Analytics headers could not be stamped; await track()/cost() before sending the response, check the signing secret, or use events.sign() and events.send().";
+      if (kind === "events")
+        throw new ProductEventError(
+          ProductEventErrorCode.INVALID_BATCH,
+          message
+        );
+      throw new ProductCostError(ProductCostErrorCode.INVALID_BATCH, message);
+    }
+  };
+  const track = (name, properties, options) => {
+    const event = createEvent(name, properties, options);
+    void event.catch(() => void 0);
+    const run = inBandTail.then(async () => {
+      const prepared = await event;
+      const sink = channels.responseSink;
+      if (!sink || !channels.request || !sink.canStampHeaders() || phase === "post_stream_pending" || phase === "finalized") {
+        throw new ProductEventError(
+          ProductEventErrorCode.INVALID_BATCH,
+          "track() requires open response headers; use events.sign() and events.send() for responses without in-band usage."
+        );
+      }
+      const next = [...stampedEvents, prepared];
+      validateInBandProductEvents({
+        eventsVersion: PRODUCT_EVENTS_VERSION,
+        events: next
+      });
+      if (phase === "open") {
+        stampedEvents = next;
+        return;
+      }
+      const payload = buildInBandPayload(
+        channels.request,
+        stampedMeasurements,
+        stampedUnits
+      );
+      payload.eventsVersion = PRODUCT_EVENTS_VERSION;
+      payload.events = next;
+      if (stampedCosts.length > 0) {
+        payload.costsVersion = PRODUCT_COSTS_VERSION;
+        payload.costs = stampedCosts;
+      }
+      await stampAnalytics(payload, "events");
+      stampedEvents = next;
+      transition("stamp");
+    });
+    inBandTail = run.then(
+      () => void 0,
+      () => void 0
+    );
+    return run;
+  };
+  const cost = (category, options) => {
+    const preparedCost = createCost(category, options);
+    void preparedCost.catch(() => void 0);
+    const run = inBandTail.then(async () => {
+      const prepared = await preparedCost;
+      const next = [...stampedCosts, prepared];
+      validateInBandProductCosts({
+        costsVersion: PRODUCT_COSTS_VERSION,
+        costs: next
+      });
+      const sink = channels.responseSink;
+      if (!sink || !channels.request || !sink.canStampHeaders() || phase === "post_stream_pending" || phase === "finalized") {
+        throw new ProductCostError(
+          ProductCostErrorCode.INVALID_BATCH,
+          "cost() requires open response headers; use events.sign() and events.send() for responses without in-band usage."
+        );
+      }
+      if (phase === "open") {
+        stampedCosts = next;
+        return;
+      }
+      const payload = buildInBandPayload(
+        channels.request,
+        stampedMeasurements,
+        stampedUnits
+      );
+      payload.costsVersion = PRODUCT_COSTS_VERSION;
+      payload.costs = next;
+      if (stampedEvents.length > 0) {
+        payload.eventsVersion = PRODUCT_EVENTS_VERSION;
+        payload.events = stampedEvents;
+      }
+      await stampAnalytics(payload, "costs");
+      stampedCosts = next;
+      transition("stamp");
+    });
+    inBandTail = run.then(
+      () => void 0,
+      () => void 0
+    );
+    return run;
+  };
+  return Object.assign(report, { track, cost });
 }
 function postStreamFailure(result) {
   const failure2 = {
     ok: false,
     transport: Transport.POST_STREAM,
-    reason: result.reason ?? "post-stream delivery failed"
+    reason: result.reason ?? "post-stream delivery failed",
+    deliveryAttempted: true
   };
   if (result.code) failure2.code = result.code;
   if (result.message) failure2.message = result.message;
@@ -38286,6 +41440,14 @@ function assertKey(value, label) {
 }
 function invalidKey(message) {
   return new MeteringError(ErrorCode.INVALID_METER_KEY, message);
+}
+function checkMeasurementCount(count) {
+  if (count > MAX_USAGE_MEASUREMENTS) {
+    throw new MeteringError(
+      ErrorCode.INVALID_METER_VALUE,
+      `A request reports at most ${MAX_USAGE_MEASUREMENTS} measurements, received ${count}: combine values into fewer meters or use the stream meter.`
+    );
+  }
 }
 
 // src/core/stream-meter.ts
@@ -38530,10 +41692,10 @@ async function verifyRequest(input2, deps) {
       "request is missing one or more required x-fs-* headers"
     );
   }
-  const timestamp2 = Number(timestampRaw);
+  const timestamp3 = Number(timestampRaw);
   const environmentEpoch = Number(epochRaw);
   const keyIds = parseKeyIdsHeader2(keyIdsHeader);
-  if (!Number.isSafeInteger(timestamp2) || !Number.isSafeInteger(environmentEpoch) || keyIds === null) {
+  if (!Number.isSafeInteger(timestamp3) || !Number.isSafeInteger(environmentEpoch) || keyIds === null) {
     throw new FartherShoreError(
       ErrorCode.MALFORMED_SIGNATURE,
       "x-fs-timestamp, x-fs-environment-epoch or x-fs-key-ids is malformed"
@@ -38548,7 +41710,7 @@ async function verifyRequest(input2, deps) {
     query: input2.query ?? "",
     bodyHash: signedBodyHash,
     requestId,
-    timestamp: timestamp2,
+    timestamp: timestamp3,
     businessId: signedBusinessId,
     backendId: signedBackendId,
     environmentId: signedEnvironment,
@@ -38629,11 +41791,23 @@ async function verifyRequest(input2, deps) {
     backendId: signedBackendId,
     routeId: signedRouteId,
     policyVersion,
-    timestamp: timestamp2,
+    timestamp: timestamp3,
     bodyHash: computedBodyHash,
     environmentEpoch,
     reportUrl,
     report,
+    cost: () => Promise.reject(
+      new ProductCostError(
+        ProductCostErrorCode.INVALID_BATCH,
+        "cost() requires a runtime-verified context; use fs.verifyRequest() or middleware instead of bare verifyRequest()."
+      )
+    ),
+    track: () => Promise.reject(
+      new ProductEventError(
+        ProductEventErrorCode.INVALID_BATCH,
+        "track() requires a runtime-verified context; use fs.verifyRequest() or middleware instead of bare verifyRequest()."
+      )
+    ),
     meterStream: createMeterStream(report)
   };
   if (principal) context.principal = principal;
@@ -38645,14 +41819,14 @@ async function verifyRequest(input2, deps) {
   if (signedContext) context.signedContext = signedContext;
   return context;
 }
-async function resolveEnvironment(deps, id) {
-  let label = deps.environments.find((candidate) => candidate.id === id);
+async function resolveEnvironment(deps, id2) {
+  let label = deps.environments.find((candidate) => candidate.id === id2);
   if (!label && deps.expectedEnvironmentId === void 0 && deps.refreshRouteSet && (!deps.routeRefreshLimiter || deps.routeRefreshLimiter.tryAcquire(
-    `environment:${id ?? EnvironmentKind.PRODUCTION}`
+    `environment:${id2 ?? EnvironmentKind.PRODUCTION}`
   ))) {
     try {
       const fresh = await deps.refreshRouteSet();
-      label = fresh?.environments?.find((candidate) => candidate.id === id);
+      label = fresh?.environments?.find((candidate) => candidate.id === id2);
     } catch {
     }
   }
@@ -38662,7 +41836,7 @@ async function resolveEnvironment(deps, id) {
       "the signed environment is unknown after bootstrap refresh"
     );
   }
-  return { ...label, isProduction: id === null };
+  return { ...label, isProduction: id2 === null };
 }
 var V2_REFUSALS = {
   certificate_invalid: [
@@ -38815,10 +41989,7 @@ function warn(deps, message) {
   const sink = deps.onWarn ?? ((text) => {
     console.warn(`[farthershore] ${text}`);
   });
-  try {
-    sink(message);
-  } catch {
-  }
+  safeWarn(() => sink(message));
 }
 function formatAge(deps) {
   if (!deps.bootstrapAgeSeconds) return "<unknown>";
@@ -39135,7 +42306,20 @@ var PostStreamUsageClient = class {
     this.retryDelaysMs = options.retryDelaysMs ?? [100, 250, 500];
     this.maxRetryDelayMs = options.maxRetryDelayMs ?? 1e4;
   }
-  async reportUsage(input2) {
+  reportUsage(input2) {
+    return new Promise((resolve, reject) => {
+      void this.deliver(input2).then((result) => {
+        resolve(result);
+        if (!result.ok) {
+          const code = result.code || "delivery_failed";
+          safeWarn(
+            () => this.logger(`post_stream usage delivery failed: ${code}`)
+          );
+        }
+      }, reject);
+    });
+  }
+  async deliver(input2) {
     try {
       if (!this.config.enabled) throw new Error("metering is not enabled");
       if (!input2.requestId) throw new Error("requestId is required");
@@ -39215,7 +42399,6 @@ var PostStreamUsageClient = class {
     } catch (error62) {
       let reason = String(error62);
       if (error62 instanceof Error) reason = error62.message;
-      this.logger(`post-stream usage report skipped: ${reason}`);
       if (error62 instanceof PostStreamDeliveryError) {
         const failure2 = {
           ok: false,
@@ -39336,16 +42519,16 @@ var NonceCache = class {
    * @returns true if `id` was already seen (a REPLAY); false on first sight
    * (the id is then remembered).
    */
-  checkAndRemember(id) {
+  checkAndRemember(id2) {
     const at2 = this.now();
-    const previous = this.seen.get(id);
+    const previous = this.seen.get(id2);
     if (previous !== void 0) {
       if (at2 - previous < this.ttlMs) return true;
-      this.seen.delete(id);
+      this.seen.delete(id2);
     }
     this.evictExpired(at2);
     if (this.seen.size >= this.maxEntries) return true;
-    this.seen.set(id, at2);
+    this.seen.set(id2, at2);
     return false;
   }
   /** Number of retained nonces (test/observability hook). */
@@ -39353,9 +42536,9 @@ var NonceCache = class {
     return this.seen.size;
   }
   evictExpired(at2) {
-    for (const [id, ts] of this.seen) {
+    for (const [id2, ts] of this.seen) {
       if (at2 - ts < this.ttlMs) break;
-      this.seen.delete(id);
+      this.seen.delete(id2);
     }
   }
 };
@@ -39378,9 +42561,9 @@ function resolveReplayProtection(input2 = {}) {
 }
 function failClosed(store) {
   return {
-    async checkAndRemember(id) {
+    async checkAndRemember(id2) {
       try {
-        return await store.checkAndRemember(id);
+        return await store.checkAndRemember(id2);
       } catch (cause) {
         let reason = String(cause);
         if (cause instanceof Error) reason = cause.message;
@@ -40257,8 +43440,8 @@ function rejectRemovedInitOptions(options) {
 var DEFAULT_CORE_URL = "https://core.farthershore.com";
 var SDK_VERSION = sdkVersion();
 function sdkVersion() {
-  if ("0.32.0".length > 0) {
-    return "0.32.0";
+  if ("0.33.1".length > 0) {
+    return "0.33.1";
   }
   return "0.0.0-dev";
 }
@@ -40377,7 +43560,9 @@ var FartherShore = class {
       this.postStreamUsageClient = new PostStreamUsageClient({
         config: config2.metering,
         coreUrl: this.coreUrl,
-        fetchImpl: this.fetchImpl
+        fetchImpl: this.fetchImpl,
+        logger: () => {
+        }
       });
     }
     this.bootstrapped = true;
@@ -40523,7 +43708,13 @@ var FartherShore = class {
     }
     const context = await verifyRequest(input2, verifyDeps);
     const report = this.buildReportFn(context, input2, options.responseSink);
-    return { ...context, report, meterStream: createMeterStream(report) };
+    return {
+      ...context,
+      report,
+      track: report.track,
+      cost: report.cost,
+      meterStream: createMeterStream(report)
+    };
   }
   /**
    * Bind the ONE reporting verb to a verified context. Identity comes from the
@@ -40533,6 +43724,7 @@ var FartherShore = class {
    */
   buildReportFn(context, input2, responseSink) {
     const channels = {
+      onWarn: (message) => safeWarn(() => this.logger.warn(message)),
       request: { method: input2.method, path: input2.path },
       computeHeaders: (payload) => computeMeteringHeaders(payload, {
         token: this.secretKey,
@@ -40633,7 +43825,6 @@ var FartherShore = class {
       return await this.postStreamUsageClient.reportUsage(input2);
     } catch (error62) {
       const reason = errorMessage2(error62);
-      this.logger.warn(`post-stream usage report skipped: ${reason}`);
       return { ok: false, reason };
     }
   }
@@ -40815,12 +44006,15 @@ async function runMiddleware(fs, options, req, res, next) {
     stripFartherShoreHeaders(req);
     next();
   } catch (error62) {
-    fail(res, error62, options, req, fs.logger);
+    fail3(res, error62, options, req, fs.logger);
   }
 }
 function expressResponseSink(res) {
   return {
     canStampHeaders: () => res.headersSent !== true,
+    onFinish: (listener) => {
+      res.on?.("close", listener);
+    },
     stampHeaders: (headers) => {
       for (const [name, value] of Object.entries(headers)) {
         res.setHeader(name, value);
@@ -40836,16 +44030,17 @@ function settleMeterOnClose(res, ctx, logger) {
   res.on("close", () => {
     void settleStreamMeter(ctx).then(
       (result) => {
-        if (result !== null && !result.ok) {
-          logger.warn(
-            `[farthershore] stream usage for request ${ctx.requestId} was not recorded: ${result.reason}`
+        if (result && !result.ok && !result.deliveryAttempted) {
+          safeWarn(
+            () => logger.warn("stream usage was not recorded: not_recorded")
           );
         }
       },
       (error62) => {
-        logger.warn(
-          `[farthershore] stream usage for request ${ctx.requestId} was not recorded: ${String(error62)}`
-        );
+        let code = "not_recorded";
+        if (error62 instanceof FartherShoreError && typeof error62.code === "string")
+          code = error62.code;
+        safeWarn(() => logger.warn(`stream usage was not recorded: ${code}`));
       }
     );
   });
@@ -40869,12 +44064,17 @@ function refusalOf(error62) {
     details: {}
   };
 }
-function fail(res, error62, options, req, logger) {
+function fail3(res, error62, options, req, logger) {
   const refusal2 = refusalOf(error62);
   const report = options.onVerificationError ?? ((d) => {
-    logger.warn(`[farthershore] request rejected (${d.code}): ${d.message}`);
+    safeWarn(
+      () => logger.warn(
+        `[farthershore] request rejected (${d.code}): ${d.message}`
+      )
+    );
   });
-  try {
+  res.status(refusal2.status).json({ error: refusal2.code, ...refusal2.details });
+  safeWarn(() => {
     report({
       code: refusal2.code,
       // public-vocabulary-allow(*.message): handed to the server-side hook or logger, never to the caller.
@@ -40883,9 +44083,7 @@ function fail(res, error62, options, req, logger) {
       method: req.method ?? "",
       path: req.url ?? ""
     });
-  } catch {
-  }
-  res.status(refusal2.status).json({ error: refusal2.code, ...refusal2.details });
+  });
 }
 function stripFartherShoreHeaders(req) {
   const headers = req.headers;
@@ -41393,7 +44591,7 @@ function printBanner(mode, runtime, tracePath, logger) {
     "     verification REQUIRED \u2014 requests must carry a signed persona.",
     "============================================================"
   ];
-  logger.warn(lines.join("\n"));
+  safeWarn(() => logger.warn(lines.join("\n")));
 }
 function loadPersonasFile() {
   if (!existsSync2(PERSONAS_FILE)) return void 0;
@@ -41430,10 +44628,10 @@ function splitUrl2(req) {
 
 // src/testing/webhooks.ts
 async function signWebhookForTesting(input2) {
-  const id = input2.id ?? `test_${crypto.randomUUID()}`;
+  const id2 = input2.id ?? `test_${crypto.randomUUID()}`;
   const environment2 = testEnvironment(input2);
   const envelope = {
-    id,
+    id: id2,
     type: input2.type,
     createdAt: input2.createdAt ?? (/* @__PURE__ */ new Date()).toISOString(),
     businessId: input2.businessId ?? "biz_test",
@@ -41442,13 +44640,13 @@ async function signWebhookForTesting(input2) {
     data: input2.data
   };
   const body = JSON.stringify(envelope);
-  const timestamp2 = input2.timestamp ?? Math.floor(Date.now() / 1e3);
+  const timestamp3 = input2.timestamp ?? Math.floor(Date.now() / 1e3);
   const headers = {
     ...await signWebhookBodyForTesting({
       secretKey: input2.secretKey,
       keyIds: input2.keyIds,
-      id,
-      timestamp: timestamp2,
+      id: id2,
+      timestamp: timestamp3,
       body
     }),
     [WEBHOOK_HEADER_NAMES.event]: input2.type
@@ -41472,19 +44670,19 @@ function testEnvironment(input2) {
       branch: input2.environment.branch
     };
   }
-  const id = input2.environmentId ?? null;
+  const id2 = input2.environmentId ?? null;
   let kind = EnvironmentKind.PRODUCTION;
-  if (id) kind = EnvironmentKind.PREVIEW;
+  if (id2) kind = EnvironmentKind.PREVIEW;
   return {
-    id,
-    slug: id ?? EnvironmentKind.PRODUCTION,
-    name: id ?? EnvironmentKind.PRODUCTION,
+    id: id2,
+    slug: id2 ?? EnvironmentKind.PRODUCTION,
+    name: id2 ?? EnvironmentKind.PRODUCTION,
     kind,
     branch: null
   };
 }
 async function signWebhookBodyForTesting(input2) {
-  const timestamp2 = input2.timestamp ?? Math.floor(Date.now() / 1e3);
+  const timestamp3 = input2.timestamp ?? Math.floor(Date.now() / 1e3);
   let claims = {};
   try {
     claims = JSON.parse(input2.body);
@@ -41499,7 +44697,7 @@ async function signWebhookBodyForTesting(input2) {
     publicJwk: TEST_PRIVATE_JWK,
     rootPrivateJwk: TEST_ROOT_PRIVATE_JWK,
     rootKid: TEST_ROOT_KID,
-    timestamp: timestamp2
+    timestamp: timestamp3
   });
   const text = (value) => {
     if (typeof value === "string") return value;
@@ -41508,7 +44706,7 @@ async function signWebhookBodyForTesting(input2) {
   const signature = await signWebhookStringV22(
     buildWebhookSigningStringV22({
       webhookId: input2.id,
-      timestamp: timestamp2,
+      timestamp: timestamp3,
       businessId: text(claims.businessId),
       environmentId: text(claims.environmentId),
       eventType: text(claims.type),
@@ -41524,7 +44722,7 @@ async function signWebhookBodyForTesting(input2) {
     [v2.signature]: signature,
     [v2.certificate]: certificate,
     [v2.webhookId]: input2.id,
-    [v2.timestamp]: String(timestamp2),
+    [v2.timestamp]: String(timestamp3),
     [v2.keyIds]: keyIds.join(",")
   };
 }
@@ -41555,6 +44753,7 @@ export {
   definePersona,
   encodeContextToken,
   generateDevSignerKeys,
+  isFartherShoreError,
   isProductionEnv,
   makeSignedRequest,
   personaClientFromKeysFile,

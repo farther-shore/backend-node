@@ -1,5 +1,11 @@
 import type { LimitDescriptor } from "../runtime-types.js";
 import { ErrorCode } from "./vocabulary.js";
+/**
+ * Every public code carried by an SDK error. The product event and cost APIs
+ * (and their error codes) are internal and stripped from the published types
+ * until they are delivered; when they are, add their code unions here.
+ */
+export type PublicErrorCode = ErrorCode;
 /** Optional facts a {@link FartherShoreError} carries. */
 export type FartherShoreErrorOptions = {
     /** The error that caused this one, kept as the standard `cause`. */
@@ -16,7 +22,7 @@ export type FartherShoreErrorOptions = {
 };
 /**
  * The root of every error the SDK raises. It carries a stable `code` (an
- * {@link ErrorCode}) and the HTTP `status` to answer with, or `null` when the
+ * {@link PublicErrorCode}) and the HTTP `status` to answer with, or `null` when the
  * code is never an HTTP answer.
  *
  * The Express middleware and `fs.handler()` answer `{ error: <code> }` with
@@ -24,7 +30,7 @@ export type FartherShoreErrorOptions = {
  *
  * @example Answer with the error's status
  * ```ts
- * import { FartherShoreError, initFromEnv } from "@farthershore/backend";
+ * import { isFartherShoreError, initFromEnv } from "@farthershore/backend";
  *
  * const fs = initFromEnv();
  *
@@ -38,7 +44,7 @@ export type FartherShoreErrorOptions = {
  *       headers: request.headers,
  *     });
  *   } catch (error) {
- *     if (error instanceof FartherShoreError && error.status !== null) {
+ *     if (isFartherShoreError(error) && error.status !== null) {
  *       return Response.json({ error: error.code }, { status: error.status });
  *     }
  *     throw error;
@@ -49,8 +55,8 @@ export type FartherShoreErrorOptions = {
  *
  * @category Errors
  */
-export declare class FartherShoreError extends Error {
-    readonly code: ErrorCode;
+export declare class FartherShoreError<Code extends string = ErrorCode> extends Error {
+    readonly code: Code;
     /** The HTTP status to answer with, or `null` for a non-HTTP code. */
     readonly status: number | null;
     /** Present only on a self-minted plan-limit denial. */
@@ -61,7 +67,7 @@ export declare class FartherShoreError extends Error {
      * served: the one fact that tells a stale cache from a real denial.
      */
     readonly details?: Readonly<Record<string, string>>;
-    constructor(code: ErrorCode, message: string, options?: FartherShoreErrorOptions);
+    constructor(code: Code, message: string, options?: FartherShoreErrorOptions);
 }
 /**
  * Thrown when the caller lacks a required permission. Its code is
@@ -98,3 +104,14 @@ export declare class FartherShorePermissionError extends FartherShoreError {
 }
 /** A startup fault: an option the SDK cannot honour. */
 export declare function invalidConfiguration(message: string): FartherShoreError;
+/**
+ * Narrows a caught value to an SDK error with a typed public code: an
+ * instance of {@link FartherShoreError} whose `code` is a public
+ * {@link ErrorCode}. An error constructed with any other code is not narrowed.
+ *
+ * Each entry point (`@farthershore/backend`, `/webhooks`, `/testing`) is its
+ * own bundle with its own error class, so check an error with the guard
+ * exported from the entry point that threw it.
+ * @category Errors
+ */
+export declare function isFartherShoreError(error: unknown): error is FartherShoreError<PublicErrorCode>;

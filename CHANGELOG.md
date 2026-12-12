@@ -4,9 +4,18 @@ All notable changes to the runtime backend SDK are documented here. This SDK
 versions independently from the frontend and business SDKs. Pre-1.0: minor
 versions may include breaking changes.
 
-## Unreleased
+## [Unreleased]
 
-## [0.32.0] - Unreleased
+## [0.33.1] - 2026-12-11
+
+- The `@farthershore/backend/internal` declarations compile on their own again: its `createReportFn` is typed as `report()` alone, so stripped internal types no longer leak into the published files.
+
+## [0.33.0] - 2026-12-11
+
+- Use `isFartherShoreError()` from the same entry point that threw the error to narrow its public error code.
+- Post-stream usage delivery now reports its outcome before calling the warning handler.
+
+## [0.32.0] - 2026-12-10
 
 Requests and webhooks are verified with platform signatures v2 only. This
 release and the platform release that sends v2 only must ship together:

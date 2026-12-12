@@ -86,6 +86,29 @@ var ERROR_CODE_STATUS = {
   [ErrorCode.INVALID_CONFIGURATION]: null
 };
 var SECRET_KEY_ENV = "FS_SECRET_KEY";
+var PRODUCT_EVENT_LIMITS = {
+  inBandCount: 20,
+  inBandBytes: 8 * 1024,
+  batchCount: 500,
+  batchBytes: 256 * 1024,
+  nameChars: 64,
+  propertyKeyChars: 128,
+  propertyStringChars: 256,
+  propertiesBytes: 2 * 1024
+};
+var PRODUCT_EVENTS_SIGNED_WINDOW_MS = (60 + 5) * 1e3;
+var PRODUCT_COST_LIMITS = {
+  inBandCount: 20,
+  inBandBytes: 4096,
+  batchCount: 500,
+  batchBytes: 256 * 1024,
+  categoryChars: 64,
+  providerChars: 128,
+  modelChars: 128,
+  quantityKeyChars: 64,
+  quantityCount: 4,
+  requestIdChars: 128
+};
 
 // src/generated/runtime-contract.ts
 var RUNTIME_ERROR_CODES = {

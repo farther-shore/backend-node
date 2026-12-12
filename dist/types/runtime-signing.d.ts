@@ -77,3 +77,9 @@ export declare const secretKeyKind: (token: string) => SecretKeyKind | null;
 export declare const PINNED_PLATFORM_ROOTS: readonly PlatformRootKey[];
 /** The key id of a secret key: lowercase-hex SHA-256 of the secret. */
 export declare const secretKeyId: (secret: string) => Promise<string>;
+export declare const deriveUsageSigningKey: (secret: string) => Promise<{
+    usageSigningSeed: Uint8Array;
+    usageSigningPublicKey: string;
+    keyId: string;
+}>;
+export declare const signWithUsageSeed: (canonical: string, seed: Uint8Array) => Promise<string>;

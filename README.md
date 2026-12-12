@@ -14,7 +14,7 @@ install to deploy.
 This is the backend SDK: it runs inside your API, on your customers' requests.
 It is not a client for the Farther Shore management API.
 
-> **Status: `0.32.0`.** Pre-1.0: a minor release may break the API, so pin an
+> **Status: `0.33.1`.** Pre-1.0: a minor release may break the API, so pin an
 > exact version or a patch range and upgrade deliberately.
 
 ## Contents
@@ -342,7 +342,7 @@ with its status:
 
 ```ts
 import {
-  FartherShoreError,
+  isFartherShoreError,
   initFromEnv,
   requirePrincipal,
 } from "@farthershore/backend";
@@ -362,7 +362,7 @@ export async function POST(request: Request): Promise<Response> {
     const ctx = requirePrincipal(verified);
     return Response.json({ org: ctx.principal.org.id });
   } catch (error) {
-    if (error instanceof FartherShoreError && error.status !== null) {
+    if (isFartherShoreError(error) && error.status !== null) {
       return Response.json({ error: error.code }, { status: error.status });
     }
     throw error;
@@ -404,7 +404,7 @@ be delivered.
 
 ## Errors
 
-Every error the SDK raises is a `FartherShoreError`:
+Request, permission and metering errors inherit from `FartherShoreError`:
 
 ```
 FartherShoreError                  code, status (null when never an HTTP answer)
@@ -412,14 +412,19 @@ FartherShoreError                  code, status (null when never an HTTP answer)
 └── MeteringError                  usage passed to report or a stream meter is malformed
 ```
 
-Branch on `error.code`, which is an `ErrorCode` value. `statusForCode(code)`
-returns a code's status. `fs.middleware()` and `fs.handler()` answer an error
+Use `isFartherShoreError(error)` to narrow a caught value before branching on
+`error.code`. It matches an SDK error whose code is a public `ErrorCode`, and
+narrows `error.code` to that union (`PublicErrorCode`). The
+`@farthershore/backend/webhooks` and `@farthershore/backend/testing` entry
+points are separate bundles with their own error class: check an error they
+throw with the `isFartherShoreError` exported from that same entry point.
+`statusForCode(code)` returns the status for an `ErrorCode` value. `fs.middleware()` and `fs.handler()` answer an error
 with a status as `{"error":"<code>"}`. `fs.handler()` passes any other error
 from your callback to Express's error handler. The same codes and statuses are used by every Farther Shore backend
 SDK.
 
 ```ts
-import { ErrorCode, FartherShoreError } from "@farthershore/backend";
+import { ErrorCode, isFartherShoreError } from "@farthershore/backend";
 
 export function isForgedOrAltered(error: unknown): boolean {
   return (

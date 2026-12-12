@@ -1,5 +1,20 @@
 import { createRequire as __createRequire } from "node:module";const require=__createRequire(import.meta.url);
 
+// src/core/safe-warn.ts
+function safeWarn(emit) {
+  try {
+    const result = emit();
+    if (isThenable(result)) {
+      Promise.resolve(result).catch(() => {
+      });
+    }
+  } catch {
+  }
+}
+function isThenable(value) {
+  return (typeof value === "object" || typeof value === "function") && value !== null && typeof value.then === "function";
+}
+
 // src/core/vocabulary.ts
 var ErrorCode = {
   // Refusals of a request (body `{ "error": "<code>" }`).
@@ -93,6 +108,511 @@ var Transport = {
   POST_STREAM: "post_stream"
 };
 var SECRET_KEY_ENV = "FS_SECRET_KEY";
+var PRODUCT_EVENTS_VERSION = 1;
+var PRODUCT_EVENT_LIMITS = {
+  inBandCount: 20,
+  inBandBytes: 8 * 1024,
+  batchCount: 500,
+  batchBytes: 256 * 1024,
+  nameChars: 64,
+  propertyKeyChars: 128,
+  propertyStringChars: 256,
+  propertiesBytes: 2 * 1024
+};
+var ProductEventErrorCode = {
+  INVALID_EVENT_ID: "invalid_event_id",
+  INVALID_EVENT_NAME: "invalid_event_name",
+  INVALID_EVENT_PROPERTY: "invalid_event_property",
+  INVALID_EVENT_TIME: "invalid_event_time",
+  TOO_MANY_EVENTS: "too_many_events",
+  EVENTS_TOO_LARGE: "events_too_large",
+  MISSING_CUSTOMER: "missing_customer",
+  INVALID_SIGNATURE: "invalid_signature",
+  INVALID_BATCH: "invalid_batch"
+};
+var PRODUCT_EVENTS_SIGNED_WINDOW_MS = (60 + 5) * 1e3;
+var PRODUCT_EVENT_ID_DOMAIN = "farthershore:product-event-id:v1\n";
+var PRODUCT_EVENT_BASE32 = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+var PRODUCT_COSTS_VERSION = 1;
+var PRODUCT_COST_LIMITS = {
+  inBandCount: 20,
+  inBandBytes: 4096,
+  batchCount: 500,
+  batchBytes: 256 * 1024,
+  categoryChars: 64,
+  providerChars: 128,
+  modelChars: 128,
+  quantityKeyChars: 64,
+  quantityCount: 4,
+  requestIdChars: 128
+};
+var ProductCostErrorCode = {
+  INVALID_SIGNATURE: "invalid_signature",
+  INVALID_COST_CATEGORY: "invalid_cost_category",
+  INVALID_COST_QUANTITY: "invalid_cost_quantity",
+  INVALID_COST_AMOUNT: "invalid_cost_amount",
+  INVALID_COST_CURRENCY: "invalid_cost_currency",
+  TOO_MANY_COSTS: "too_many_costs",
+  COSTS_TOO_LARGE: "costs_too_large",
+  INVALID_COST_ID: "invalid_event_id",
+  INVALID_COST_TIME: "invalid_event_time",
+  MISSING_CUSTOMER: "missing_customer",
+  INVALID_BATCH: "invalid_batch"
+};
+var PRODUCT_COST_ID_DOMAIN = "farthershore:product-cost-id:v1\n";
+var MAX_USAGE_MEASUREMENTS = 50;
+
+// src/core/errors.ts
+var FartherShoreError = class extends Error {
+  code;
+  /** The HTTP status to answer with, or `null` for a non-HTTP code. */
+  status;
+  /** Present only on a self-minted plan-limit denial. */
+  limitDescriptor;
+  /**
+   * Extra scalar fields the adapters merge into the `{ error: <code> }`
+   * answer. `route_unknown` uses it to name the `routeId` that was not
+   * served: the one fact that tells a stale cache from a real denial.
+   */
+  details;
+  constructor(code, message, options = {}) {
+    if (options.cause === void 0) {
+      super(message);
+    } else {
+      super(message, { cause: options.cause });
+    }
+    this.name = "FartherShoreError";
+    this.code = code;
+    if (options.status === void 0) {
+      this.status = null;
+      if (Object.values(ErrorCode).includes(code)) {
+        this.status = statusForCode(code);
+      }
+    } else {
+      this.status = options.status;
+    }
+    if (options.limitDescriptor !== void 0) {
+      this.limitDescriptor = options.limitDescriptor;
+    }
+    if (options.details !== void 0) {
+      this.details = options.details;
+    }
+  }
+};
+var PUBLIC_ERROR_CODES = new Set(
+  Object.values(ErrorCode)
+);
+
+// src/product-analytics-id.ts
+function encodeId(value) {
+  let result = "";
+  for (let i = 0; i < 26; i += 1) {
+    result = PRODUCT_EVENT_BASE32[Number(value & 31n)] + result;
+    value >>= 5n;
+  }
+  return result;
+}
+async function deriveProductAnalyticsId(domain, name, dedupeKey) {
+  const digest = new Uint8Array(
+    await crypto.subtle.digest(
+      "SHA-256",
+      new TextEncoder().encode(domain + JSON.stringify([name, dedupeKey]))
+    )
+  );
+  let value = 0n;
+  for (const byte of digest.slice(0, 16)) value = value << 8n | BigInt(byte);
+  return encodeId(value);
+}
+
+// src/product-event-factory.ts
+var ProductEventError = class extends FartherShoreError {
+  constructor(code, message) {
+    super(code, message);
+    this.name = "ProductEventError";
+  }
+};
+function fail(code, message) {
+  throw new ProductEventError(code, message);
+}
+function productEventBytes(value) {
+  return new TextEncoder().encode(JSON.stringify(value)).length;
+}
+function record(value) {
+  if (typeof value !== "object" || value === null || Array.isArray(value))
+    return false;
+  const prototype = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
+}
+function exact(value, keys) {
+  if (Object.keys(value).some((key) => !keys.includes(key)))
+    fail(
+      ProductEventErrorCode.INVALID_BATCH,
+      "Unexpected event field: use only the documented event fields."
+    );
+}
+function time(value) {
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0)
+    fail(
+      ProductEventErrorCode.INVALID_EVENT_TIME,
+      "Event time must be a nonnegative safe integer in epoch milliseconds."
+    );
+}
+function nameValid(name) {
+  if (typeof name !== "string" || name.length > PRODUCT_EVENT_LIMITS.nameChars || !/^[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)*$/.test(name))
+    fail(
+      ProductEventErrorCode.INVALID_EVENT_NAME,
+      `Event name must use lowercase dot-separated names, at most ${PRODUCT_EVENT_LIMITS.nameChars} UTF-16 characters; for example report.exported.`
+    );
+}
+function propertiesValid(value) {
+  if (!record(value))
+    fail(
+      ProductEventErrorCode.INVALID_EVENT_PROPERTY,
+      "Event properties must be a flat object of string, finite number or boolean values."
+    );
+  for (const [key, item] of Object.entries(value)) {
+    if (!key || key.trim() !== key || key.length > PRODUCT_EVENT_LIMITS.propertyKeyChars)
+      fail(
+        ProductEventErrorCode.INVALID_EVENT_PROPERTY,
+        `Property keys must be trimmed, nonempty and at most ${PRODUCT_EVENT_LIMITS.propertyKeyChars} UTF-16 characters; shorten the key.`
+      );
+    if (typeof item === "string") {
+      if (item.length > PRODUCT_EVENT_LIMITS.propertyStringChars)
+        fail(
+          ProductEventErrorCode.INVALID_EVENT_PROPERTY,
+          `Property strings must be at most ${PRODUCT_EVENT_LIMITS.propertyStringChars} UTF-16 characters; shorten the value.`
+        );
+    } else if (typeof item !== "boolean" && (typeof item !== "number" || !Number.isFinite(item)))
+      fail(
+        ProductEventErrorCode.INVALID_EVENT_PROPERTY,
+        "Event properties accept only strings, finite numbers and booleans; flatten nested values."
+      );
+  }
+  if (productEventBytes(value) > PRODUCT_EVENT_LIMITS.propertiesBytes)
+    fail(
+      ProductEventErrorCode.INVALID_EVENT_PROPERTY,
+      `Event properties exceed ${PRODUCT_EVENT_LIMITS.propertiesBytes} serialized UTF-8 bytes; remove or shorten properties.`
+    );
+}
+function validateProductEvent(value, batch = false) {
+  if (!record(value)) fail(ProductEventErrorCode.INVALID_BATCH, "Each event must be an object.");
+  const keys = ["id", "name", "at", "properties"];
+  if (batch) keys.push("customer");
+  exact(value, keys);
+  if (typeof value.id !== "string" || !/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(value.id))
+    fail(
+      ProductEventErrorCode.INVALID_EVENT_ID,
+      "Event id must have ULID shape; use track() or events.sign() to generate it."
+    );
+  nameValid(value.name);
+  if (value.at !== void 0) time(value.at);
+  if (value.properties !== void 0) propertiesValid(value.properties);
+  if (batch && (typeof value.customer !== "string" || !value.customer || value.customer.trim() !== value.customer))
+    fail(
+      ProductEventErrorCode.MISSING_CUSTOMER,
+      "Batch events require a nonempty trimmed customer subscriber ID."
+    );
+}
+function validateInBandProductEvents(value) {
+  if (!record(value))
+    fail(ProductEventErrorCode.INVALID_BATCH, "Expected a versioned events envelope.");
+  exact(value, ["eventsVersion", "events"]);
+  if (value.eventsVersion !== PRODUCT_EVENTS_VERSION || !Array.isArray(value.events))
+    fail(ProductEventErrorCode.INVALID_BATCH, "Use eventsVersion 1 and an events array.");
+  validateEventArray(value.events, PRODUCT_EVENT_LIMITS.inBandCount);
+  if (productEventBytes(value.events) > PRODUCT_EVENT_LIMITS.inBandBytes)
+    fail(
+      ProductEventErrorCode.EVENTS_TOO_LARGE,
+      `Response events exceed ${PRODUCT_EVENT_LIMITS.inBandBytes} serialized UTF-8 bytes; send a separate signed batch instead.`
+    );
+}
+function validateEventArray(value, count, batch = false) {
+  if (value.length > count)
+    fail(
+      ProductEventErrorCode.TOO_MANY_EVENTS,
+      `At most ${count} events are allowed; split events into smaller signed batches.`
+    );
+  for (const event of value) validateProductEvent(event, batch);
+}
+async function deriveProductEventId(name, dedupeKey) {
+  nameValid(name);
+  if (typeof dedupeKey !== "string")
+    fail(
+      ProductEventErrorCode.INVALID_EVENT_ID,
+      "dedupeKey must be a string; reuse the same key for retries."
+    );
+  return deriveProductAnalyticsId(PRODUCT_EVENT_ID_DOMAIN, name, dedupeKey);
+}
+function createProductEventFactory() {
+  let lastTime = -1;
+  let random = 0n;
+  return async (name, properties, options = {}) => {
+    nameValid(name);
+    if (properties !== void 0) propertiesValid(properties);
+    const { at, dedupeKey } = options;
+    if (at !== void 0) time(at);
+    const snapshot = properties && { ...properties };
+    let id;
+    if (dedupeKey !== void 0)
+      id = await deriveProductEventId(name, dedupeKey);
+    else {
+      const now = Math.max(Date.now(), lastTime);
+      if (now === lastTime) {
+        random += 1n;
+        if (random >= 1n << 80n)
+          fail(
+            ProductEventErrorCode.INVALID_EVENT_ID,
+            "ULID randomness exhausted in one millisecond; retry after the clock advances."
+          );
+      } else {
+        random = 0n;
+        for (const byte of crypto.getRandomValues(new Uint8Array(10)))
+          random = random << 8n | BigInt(byte);
+      }
+      lastTime = now;
+      id = encodeId(BigInt(now) << 80n | random);
+    }
+    const event = { id, name };
+    if (at !== void 0) event.at = at;
+    if (snapshot !== void 0) event.properties = snapshot;
+    return event;
+  };
+}
+
+// src/product-costs.ts
+var ProductCostError = class extends FartherShoreError {
+  constructor(code, message) {
+    super(code, message);
+    this.name = "ProductCostError";
+  }
+};
+function fail2(code, message) {
+  throw new ProductCostError(code, message);
+}
+function categoryValid(value) {
+  if (typeof value !== "string" || value.length > PRODUCT_COST_LIMITS.categoryChars || !/^[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)*$/.test(value))
+    fail2(
+      ProductCostErrorCode.INVALID_COST_CATEGORY,
+      "Cost category must use lowercase dotted segments, at most 64 UTF-16 characters; for example inference.tokens."
+    );
+}
+function validateProductCost(value, batch = false) {
+  if (!record(value)) fail2(ProductCostErrorCode.INVALID_BATCH, "Each cost must be an object.");
+  const keys = [
+    "id",
+    "category",
+    "provider",
+    "model",
+    "quantities",
+    "amount",
+    "currency",
+    "at"
+  ];
+  if (batch) keys.push("customer", "requestId");
+  if (Object.keys(value).some((key) => !keys.includes(key)))
+    fail2(ProductCostErrorCode.INVALID_BATCH, "Use only the documented cost fields.");
+  if (typeof value.id !== "string" || !/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(value.id))
+    fail2(
+      ProductCostErrorCode.INVALID_COST_ID,
+      "Cost id must have ULID shape; use cost() or events.sign() to generate it."
+    );
+  categoryValid(value.category);
+  for (const key of ["provider", "model"]) {
+    const item = value[key];
+    if (item !== void 0 && (typeof item !== "string" || !item || item.trim() !== item || item.length > PRODUCT_COST_LIMITS.providerChars))
+      fail2(
+        ProductCostErrorCode.INVALID_BATCH,
+        "Cost provider and model must be nonempty trimmed strings, at most 128 UTF-16 characters."
+      );
+  }
+  if (value.at !== void 0 && (typeof value.at !== "number" || !Number.isSafeInteger(value.at) || value.at < 0))
+    fail2(
+      ProductCostErrorCode.INVALID_COST_TIME,
+      "Cost time must be a nonnegative safe integer in epoch milliseconds."
+    );
+  if (value.quantities !== void 0) {
+    if (!record(value.quantities) || Object.keys(value.quantities).length < 1 || Object.keys(value.quantities).length > PRODUCT_COST_LIMITS.quantityCount)
+      fail2(
+        ProductCostErrorCode.INVALID_COST_QUANTITY,
+        "Supply one to four named cost quantities."
+      );
+    for (const [key, item] of Object.entries(value.quantities))
+      if (key.length > PRODUCT_COST_LIMITS.quantityKeyChars || !/^[a-z][a-z0-9_]*$/.test(key) || typeof item !== "number" || !Number.isFinite(item) || item < 0)
+        fail2(
+          ProductCostErrorCode.INVALID_COST_QUANTITY,
+          "Cost quantities require lowercase snake_case keys and finite nonnegative values."
+        );
+  }
+  if (value.amount !== void 0) {
+    if (typeof value.amount !== "string")
+      fail2(ProductCostErrorCode.INVALID_COST_AMOUNT, "Cost amount must be a decimal string.");
+    costAmountMicros(value.amount);
+  }
+  if (value.amount === void 0 !== (value.currency === void 0) || value.currency !== void 0 && (typeof value.currency !== "string" || !/^[A-Z]{3}$/.test(value.currency)))
+    fail2(
+      ProductCostErrorCode.INVALID_COST_CURRENCY,
+      "Supply a three-letter uppercase currency exactly when supplying an amount."
+    );
+  if (value.amount === void 0 && value.quantities === void 0)
+    fail2(
+      ProductCostErrorCode.INVALID_COST_QUANTITY,
+      "Supply quantities, an amount with currency, or both."
+    );
+  if (batch && (typeof value.customer !== "string" || !value.customer || value.customer.trim() !== value.customer))
+    fail2(
+      ProductCostErrorCode.MISSING_CUSTOMER,
+      "Batch costs require a nonempty trimmed customer subscriber ID."
+    );
+  if (batch && value.requestId !== void 0 && (typeof value.requestId !== "string" || value.requestId.length > PRODUCT_COST_LIMITS.requestIdChars))
+    fail2(
+      ProductCostErrorCode.INVALID_BATCH,
+      "Cost requestId must be a string of at most 128 UTF-16 characters."
+    );
+}
+function validateCostArray(value, count, batch = false) {
+  if (!Array.isArray(value)) fail2(ProductCostErrorCode.INVALID_BATCH, "Supply a costs array.");
+  if (value.length > count)
+    fail2(
+      ProductCostErrorCode.TOO_MANY_COSTS,
+      `At most ${count} costs are allowed; split costs into smaller signed batches.`
+    );
+  for (const cost of value) validateProductCost(cost, batch);
+}
+function validateInBandProductCosts(value) {
+  if (value.costsVersion !== PRODUCT_COSTS_VERSION)
+    fail2(ProductCostErrorCode.INVALID_BATCH, "Use costsVersion 1.");
+  validateCostArray(value.costs, PRODUCT_COST_LIMITS.inBandCount);
+  if (productEventBytes(value.costs) > PRODUCT_COST_LIMITS.inBandBytes)
+    fail2(
+      ProductCostErrorCode.COSTS_TOO_LARGE,
+      `Response costs exceed ${PRODUCT_COST_LIMITS.inBandBytes} serialized UTF-8 bytes; send a separate signed batch instead.`
+    );
+}
+async function deriveProductCostId(category, dedupeKey) {
+  categoryValid(category);
+  if (typeof dedupeKey !== "string")
+    fail2(
+      ProductCostErrorCode.INVALID_COST_ID,
+      "dedupeKey must be a string; reuse the same key for retries."
+    );
+  return deriveProductAnalyticsId(PRODUCT_COST_ID_DOMAIN, category, dedupeKey);
+}
+function createProductCostFactory() {
+  const create = createProductEventFactory();
+  return async (category, options) => {
+    categoryValid(category);
+    if (!record(options) || Object.keys(options).some(
+      (key) => ![
+        "provider",
+        "model",
+        "quantities",
+        "amount",
+        "currency",
+        "at",
+        "dedupeKey"
+      ].includes(key)
+    ))
+      fail2(ProductCostErrorCode.INVALID_BATCH, "Supply the documented cost options.");
+    const { dedupeKey, ...fields } = options;
+    const cost = {
+      id: "00000000000000000000000000",
+      category,
+      ...fields
+    };
+    validateProductCost(cost);
+    if (fields.quantities !== void 0)
+      cost.quantities = { ...fields.quantities };
+    if (dedupeKey !== void 0)
+      cost.id = await deriveProductCostId(category, dedupeKey);
+    else cost.id = (await create(category)).id;
+    return cost;
+  };
+}
+function costAmountMicros(amount) {
+  if (!/^(0|[1-9][0-9]*)(\.[0-9]{1,6})?$/.test(amount))
+    fail2(
+      ProductCostErrorCode.INVALID_COST_AMOUNT,
+      "Supply a nonnegative decimal with at most six fractional digits."
+    );
+  const [whole, fraction = ""] = amount.split(".");
+  const micros = BigInt(whole) * 1000000n + BigInt(fraction.padEnd(6, "0"));
+  if (micros > BigInt(Number.MAX_SAFE_INTEGER))
+    fail2(
+      ProductCostErrorCode.INVALID_COST_AMOUNT,
+      "Cost amount in micros must fit in a safe integer."
+    );
+  return Number(micros);
+}
+
+// ../contracts/dist/runtime.js
+var FS_SECRET_KEY_ENV = "FS_SECRET_KEY";
+var RESPONSE_METERING_HEADER_NAMES = {
+  payload: "x-fs-metering",
+  signature: "x-fs-metering-sig",
+  token: "x-fs-metering-token"
+};
+var RESPONSE_METERING_TOKEN_CONTRACT = {
+  environmentVariable: FS_SECRET_KEY_ENV,
+  presentation: RESPONSE_METERING_HEADER_NAMES.token,
+  storage: "sha256-hash-only"
+};
+var MAX_BODY_BYTES = 10 * 1024 * 1024;
+var STREAMING_EXEMPT_CONTENT_TYPES = [
+  "text/event-stream",
+  "application/octet-stream",
+  "multipart/form-data"
+];
+var STREAMING_EXEMPT_CONTENT_TYPE_SET = new Set(STREAMING_EXEMPT_CONTENT_TYPES);
+var MAX_CONTEXT_HEADER_LENGTH = 16 * 1024;
+var ED25519_SEED_PKCS8_PREFIX = new Uint8Array([
+  48,
+  46,
+  2,
+  1,
+  0,
+  48,
+  5,
+  6,
+  3,
+  43,
+  101,
+  112,
+  4,
+  34,
+  4,
+  32
+]);
+
+// ../contracts/dist/request-signing-v2.js
+var PLATFORM_CERTIFICATE_MAX_LIFETIME_SECONDS = 7 * 24 * 60 * 60;
+var PLATFORM_ROOT_KEYS = Object.freeze({
+  stage: Object.freeze([
+    {
+      kid: "fs-root-stage-2026-12",
+      publicKey: "qygQSHAWRw1lxvX8oRPrCieBG4keLYDli3yX2kHaJwY"
+    },
+    {
+      kid: "fs-root-stage-2027-06b",
+      publicKey: "kUuGifxUkUHkIFQsAP1vAnw8MtAcgy6yCgFjLL4lOB4"
+    }
+  ]),
+  production: Object.freeze([
+    {
+      kid: "fs-root-prod-2026-12",
+      publicKey: "T6ndL57lFfeElh6oKqyO2fRatuE5nCfmykE5or7S5So"
+    },
+    {
+      kid: "fs-root-prod-2027-06b",
+      publicKey: "mh5YApC2qdNFx1HVXSvJ4FeJdbYxWimBVU_jiNlE9H8"
+    }
+  ])
+});
+
+// src/runtime-signing.ts
+var PINNED_PLATFORM_ROOTS = [
+  ...PLATFORM_ROOT_KEYS.stage,
+  ...PLATFORM_ROOT_KEYS.production
+];
 
 // src/generated/runtime-contract.ts
 var RUNTIME_ERROR_CODES = {
@@ -130,7 +650,7 @@ var RUNTIME_BODY_HASH_CONTRACT = {
   ],
   overMaxStatus: 413
 };
-var STREAMING_EXEMPT_CONTENT_TYPE_SET = new Set(
+var STREAMING_EXEMPT_CONTENT_TYPE_SET2 = new Set(
   RUNTIME_BODY_HASH_CONTRACT.streamingExemptContentTypes
 );
 var RUNTIME_RESPONSE_METERING_CONTRACT = {
@@ -172,41 +692,6 @@ var RUNTIME_RESPONSE_METERING_CONTRACT = {
     networkCalls: false,
     preserves: ["body", "headers", "status", "statusText"],
     gatewayStripsInternalHeaders: true
-  }
-};
-
-// src/core/errors.ts
-var FartherShoreError = class extends Error {
-  code;
-  /** The HTTP status to answer with, or `null` for a non-HTTP code. */
-  status;
-  /** Present only on a self-minted plan-limit denial. */
-  limitDescriptor;
-  /**
-   * Extra scalar fields the adapters merge into the `{ error: <code> }`
-   * answer. `route_unknown` uses it to name the `routeId` that was not
-   * served: the one fact that tells a stale cache from a real denial.
-   */
-  details;
-  constructor(code, message, options = {}) {
-    if (options.cause === void 0) {
-      super(message);
-    } else {
-      super(message, { cause: options.cause });
-    }
-    this.name = "FartherShoreError";
-    this.code = code;
-    if (options.status === void 0) {
-      this.status = statusForCode(code);
-    } else {
-      this.status = options.status;
-    }
-    if (options.limitDescriptor !== void 0) {
-      this.limitDescriptor = options.limitDescriptor;
-    }
-    if (options.details !== void 0) {
-      this.details = options.details;
-    }
   }
 };
 
@@ -341,15 +826,58 @@ function compareKeys(a, b) {
 var MEASUREMENTS_VERSION = 1;
 var KEY_RE = /^[a-z0-9_]{1,64}$/;
 var DIMENSION_VALUE_RE = /^[\w.:-]{1,128}$/;
+var REPORTER_TRANSITIONS = {
+  open: { stamp: "stamped", enqueue: "post_stream_pending", finish: "open" },
+  stamped: { stamp: "stamped", finish: "stamped" },
+  post_stream_pending: { flush: "finalized", finish: "post_stream_pending" },
+  finalized: { finish: "finalized" }
+};
 function createReportFn(channels) {
+  let phase = "open";
+  const transition = (event) => {
+    const next = REPORTER_TRANSITIONS[phase][event];
+    if (next) {
+      phase = next;
+      channels.onPhaseChange?.(phase);
+    }
+  };
+  channels.onPhaseChange?.(phase);
+  let stampedCosts = [];
+  let stampedEvents = [];
+  const createCost = createProductCostFactory();
+  const createEvent = createProductEventFactory();
   let stampedMeasurements = [];
   let stampedUnits;
   const hasStamped = () => stampedMeasurements.length > 0 || stampedUnits !== void 0;
   let inBandTail = Promise.resolve();
-  let postStreamFinalized = false;
   let pendingPostStreamBatch = null;
+  channels.responseSink?.onFinish?.(() => {
+    if (!hasStamped()) {
+      const abandonedEvents = stampedEvents.length;
+      const abandonedCosts = stampedCosts.length;
+      stampedEvents = [];
+      stampedCosts = [];
+      transition("finish");
+      for (const [kind, count] of [
+        ["events", abandonedEvents],
+        ["costs", abandonedCosts]
+      ]) {
+        if (count) {
+          safeWarn(
+            () => channels.onWarn?.(
+              `analytics ${kind} were not sent: use events.sign() and events.send() for responses without in-band usage.`
+            )
+          );
+        }
+      }
+    }
+    transition("finish");
+  });
   const deliverPostStream = async (reported, units) => {
     if (pendingPostStreamBatch) {
+      checkMeasurementCount(
+        pendingPostStreamBatch.measurements.length + reported.length
+      );
       if (pendingPostStreamBatch.measurements.length > 0 && reported.some(
         (measurement) => !dimsEqual(
           pendingPostStreamBatch.measurements[0]?.dims,
@@ -369,7 +897,7 @@ function createReportFn(channels) {
       pendingPostStreamBatch.measurements.push(...reported);
       return pendingPostStreamBatch.flush;
     }
-    if (postStreamFinalized) {
+    if (phase === "finalized") {
       return {
         ok: false,
         transport: Transport.POST_STREAM,
@@ -383,28 +911,33 @@ function createReportFn(channels) {
         reason: "this request already reported in-band; every report on one request must share the stamped aggregate (before the response is sent)"
       };
     }
-    postStreamFinalized = true;
+    transition("enqueue");
     const batch = {
       measurements: [...reported],
       unitsConsumed: units,
       flush: void 0
     };
-    batch.flush = new Promise((resolve) => setTimeout(resolve, 0)).then(
-      async () => {
+    batch.flush = new Promise((resolve, reject) => {
+      setTimeout(() => {
         pendingPostStreamBatch = null;
+        transition("flush");
         const delivery = {
           measurements: batch.measurements
         };
-        if (batch.unitsConsumed) {
-          delivery.unitsConsumed = batch.unitsConsumed;
-        }
-        const result = await channels.postStream(delivery);
-        if (result.ok) {
-          return { ok: true, transport: Transport.POST_STREAM };
-        }
-        return postStreamFailure(result);
-      }
-    );
+        if (batch.unitsConsumed) delivery.unitsConsumed = batch.unitsConsumed;
+        void Promise.resolve().then(() => channels.postStream(delivery)).then((result) => {
+          if (result.ok) {
+            resolve({ ok: true, transport: Transport.POST_STREAM });
+            return;
+          }
+          resolve(postStreamFailure(result));
+          const code = result.code || "delivery_failed";
+          safeWarn(
+            () => channels.onWarn?.(`post_stream usage delivery failed: ${code}`)
+          );
+        }, reject);
+      }, 0);
+    });
     pendingPostStreamBatch = batch;
     return batch.flush;
   };
@@ -412,12 +945,13 @@ function createReportFn(channels) {
     const run = inBandTail.then(async () => {
       const sink = channels.responseSink;
       if (!sink || !channels.request || !sink.canStampHeaders()) return null;
-      if (postStreamFinalized) return null;
+      if (phase === "post_stream_pending" || phase === "finalized") return null;
       if (stampedMeasurements.length > 0 && reported.some(
         (measurement) => !dimsEqual(stampedMeasurements[0].dims, measurement.dims)
       )) {
         return null;
       }
+      checkMeasurementCount(stampedMeasurements.length + reported.length);
       const measurements = [...stampedMeasurements, ...reported];
       const unitsConsumed = sumUnitsConsumed(stampedUnits, units);
       const payload = buildInBandPayload(
@@ -425,6 +959,14 @@ function createReportFn(channels) {
         measurements,
         unitsConsumed
       );
+      if (stampedEvents.length > 0) {
+        payload.eventsVersion = PRODUCT_EVENTS_VERSION;
+        payload.events = stampedEvents;
+      }
+      if (stampedCosts.length > 0) {
+        payload.costsVersion = PRODUCT_COSTS_VERSION;
+        payload.costs = stampedCosts;
+      }
       const headers = await channels.computeHeaders(payload);
       if (Object.keys(headers).length === 0 || !sink.canStampHeaders()) {
         return null;
@@ -432,6 +974,7 @@ function createReportFn(channels) {
       sink.stampHeaders(headers);
       stampedMeasurements = measurements;
       stampedUnits = unitsConsumed;
+      transition("stamp");
       return { ok: true, transport: Transport.RESPONSE_HEADERS };
     });
     inBandTail = run.then(
@@ -440,7 +983,7 @@ function createReportFn(channels) {
     );
     return run;
   };
-  return async (input) => {
+  const report = async (input) => {
     const inputs = reportInputs(input);
     if (inputs.length === 0) {
       throw new MeteringError(
@@ -449,6 +992,7 @@ function createReportFn(channels) {
       );
     }
     const measurements = inputs.filter((entry) => !isUnitsOnly(entry)).map(validateMeasurement);
+    checkMeasurementCount(measurements.length);
     const units = sumUnitsConsumed(...inputs.map(validatedUnitsOf));
     for (const measurement of measurements) {
       if (!dimsEqual(measurements[0].dims, measurement.dims)) {
@@ -462,12 +1006,116 @@ function createReportFn(channels) {
     if (inBand) return inBand;
     return deliverPostStream(measurements, units);
   };
+  const stampAnalytics = async (payload, kind) => {
+    try {
+      const headers = await channels.computeHeaders(payload);
+      const sink = channels.responseSink;
+      if (!sink?.canStampHeaders() || Object.keys(headers).length === 0) {
+        throw new Error("headers unavailable");
+      }
+      sink.stampHeaders(headers);
+    } catch {
+      const message = "Analytics headers could not be stamped; await track()/cost() before sending the response, check the signing secret, or use events.sign() and events.send().";
+      if (kind === "events")
+        throw new ProductEventError(
+          ProductEventErrorCode.INVALID_BATCH,
+          message
+        );
+      throw new ProductCostError(ProductCostErrorCode.INVALID_BATCH, message);
+    }
+  };
+  const track = (name, properties, options) => {
+    const event = createEvent(name, properties, options);
+    void event.catch(() => void 0);
+    const run = inBandTail.then(async () => {
+      const prepared = await event;
+      const sink = channels.responseSink;
+      if (!sink || !channels.request || !sink.canStampHeaders() || phase === "post_stream_pending" || phase === "finalized") {
+        throw new ProductEventError(
+          ProductEventErrorCode.INVALID_BATCH,
+          "track() requires open response headers; use events.sign() and events.send() for responses without in-band usage."
+        );
+      }
+      const next = [...stampedEvents, prepared];
+      validateInBandProductEvents({
+        eventsVersion: PRODUCT_EVENTS_VERSION,
+        events: next
+      });
+      if (phase === "open") {
+        stampedEvents = next;
+        return;
+      }
+      const payload = buildInBandPayload(
+        channels.request,
+        stampedMeasurements,
+        stampedUnits
+      );
+      payload.eventsVersion = PRODUCT_EVENTS_VERSION;
+      payload.events = next;
+      if (stampedCosts.length > 0) {
+        payload.costsVersion = PRODUCT_COSTS_VERSION;
+        payload.costs = stampedCosts;
+      }
+      await stampAnalytics(payload, "events");
+      stampedEvents = next;
+      transition("stamp");
+    });
+    inBandTail = run.then(
+      () => void 0,
+      () => void 0
+    );
+    return run;
+  };
+  const cost = (category, options) => {
+    const preparedCost = createCost(category, options);
+    void preparedCost.catch(() => void 0);
+    const run = inBandTail.then(async () => {
+      const prepared = await preparedCost;
+      const next = [...stampedCosts, prepared];
+      validateInBandProductCosts({
+        costsVersion: PRODUCT_COSTS_VERSION,
+        costs: next
+      });
+      const sink = channels.responseSink;
+      if (!sink || !channels.request || !sink.canStampHeaders() || phase === "post_stream_pending" || phase === "finalized") {
+        throw new ProductCostError(
+          ProductCostErrorCode.INVALID_BATCH,
+          "cost() requires open response headers; use events.sign() and events.send() for responses without in-band usage."
+        );
+      }
+      if (phase === "open") {
+        stampedCosts = next;
+        return;
+      }
+      const payload = buildInBandPayload(
+        channels.request,
+        stampedMeasurements,
+        stampedUnits
+      );
+      payload.costsVersion = PRODUCT_COSTS_VERSION;
+      payload.costs = next;
+      if (stampedEvents.length > 0) {
+        payload.eventsVersion = PRODUCT_EVENTS_VERSION;
+        payload.events = stampedEvents;
+      }
+      await stampAnalytics(payload, "costs");
+      stampedCosts = next;
+      transition("stamp");
+    });
+    inBandTail = run.then(
+      () => void 0,
+      () => void 0
+    );
+    return run;
+  };
+  return Object.assign(report, { track, cost });
 }
 function postStreamFailure(result) {
   const failure = {
     ok: false,
     transport: Transport.POST_STREAM,
-    reason: result.reason ?? "post-stream delivery failed"
+    reason: result.reason ?? "post-stream delivery failed",
+    deliveryAttempted: true
   };
   if (result.code) failure.code = result.code;
   if (result.message) failure.message = result.message;
@@ -585,6 +1233,14 @@ function assertKey(value, label) {
 function invalidKey(message) {
   return new MeteringError(ErrorCode.INVALID_METER_KEY, message);
 }
+function checkMeasurementCount(count) {
+  if (count > MAX_USAGE_MEASUREMENTS) {
+    throw new MeteringError(
+      ErrorCode.INVALID_METER_VALUE,
+      `A request reports at most ${MAX_USAGE_MEASUREMENTS} measurements, received ${count}: combine values into fewer meters or use the stream meter.`
+    );
+  }
+}
 
 // src/runtime-types.ts
 var RUNTIME_ERROR_CODE_TO_ERROR_CODE = {
@@ -628,7 +1284,7 @@ var HTTP_HEADER_NAMES = {
 };
 var JSON_CONTENT_TYPE = "application/json";
 var BEARER_PREFIX = "Bearer ";
-var MAX_BODY_BYTES = 10 * 1024 * 1024;
+var MAX_BODY_BYTES2 = 10 * 1024 * 1024;
 
 // src/core/deadline.ts
 var DEADLINE_MS = {
@@ -716,7 +1372,20 @@ var PostStreamUsageClient = class {
     this.retryDelaysMs = options.retryDelaysMs ?? [100, 250, 500];
     this.maxRetryDelayMs = options.maxRetryDelayMs ?? 1e4;
   }
-  async reportUsage(input) {
+  reportUsage(input) {
+    return new Promise((resolve, reject) => {
+      void this.deliver(input).then((result) => {
+        resolve(result);
+        if (!result.ok) {
+          const code = result.code || "delivery_failed";
+          safeWarn(
+            () => this.logger(`post_stream usage delivery failed: ${code}`)
+          );
+        }
+      }, reject);
+    });
+  }
+  async deliver(input) {
     try {
       if (!this.config.enabled) throw new Error("metering is not enabled");
       if (!input.requestId) throw new Error("requestId is required");
@@ -796,7 +1465,6 @@ var PostStreamUsageClient = class {
     } catch (error) {
       let reason = String(error);
       if (error instanceof Error) reason = error.message;
-      this.logger(`post-stream usage report skipped: ${reason}`);
       if (error instanceof PostStreamDeliveryError) {
         const failure = {
           ok: false,
@@ -898,8 +1566,11 @@ function compareKeys2(a, b) {
   if (a > b) return 1;
   return 0;
 }
+
+// src/internal/index.ts
+var createReportFn2 = createReportFn;
 export {
   PostStreamUsageClient,
-  createReportFn,
+  createReportFn2 as createReportFn,
   rawDimsUnitsOf
 };

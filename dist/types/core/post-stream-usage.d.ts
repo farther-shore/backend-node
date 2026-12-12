@@ -68,6 +68,7 @@ export declare class PostStreamUsageClient {
     private readonly maxRetryDelayMs;
     constructor(options: PostStreamUsageClientOptions);
     reportUsage(input: ReportUsageInput): Promise<ReportUsageResult>;
+    private deliver;
     /** Enforce the token's meter scope + per-event bounds on the measurement lane. */
     private validateMeasurements;
     private retryDelayForAttempt;

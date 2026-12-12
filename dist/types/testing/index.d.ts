@@ -6,4 +6,5 @@ export { writeDevKeysFile, readDevKeysFile, personaClientFromKeysFile, DEFAULT_K
 export { DevUsageSink, type DevUsageEvent } from "./usageSink.js";
 export { AuthzDecision, DevTraceSink, redactValue, type DevTrace, type DevMode, type VerificationOutcome, type AuthzDecisionEntry, type MeteringTraceEntry, } from "./traceSink.js";
 export { isProductionEnv, assertNotProduction, DevModeInProductionError, } from "./prodGuard.js";
+export { isFartherShoreError } from "../core/errors.js";
 export { signWebhookForTesting, type SignWebhookForTestingInput, type SignedTestWebhook, } from "./webhooks.js";

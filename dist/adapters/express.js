@@ -1,5 +1,20 @@
 import { createRequire as __createRequire } from "node:module";const require=__createRequire(import.meta.url);
 
+// src/core/safe-warn.ts
+function safeWarn(emit) {
+  try {
+    const result = emit();
+    if (isThenable(result)) {
+      Promise.resolve(result).catch(() => {
+      });
+    }
+  } catch {
+  }
+}
+function isThenable(value) {
+  return (typeof value === "object" || typeof value === "function") && value !== null && typeof value.then === "function";
+}
+
 // src/core/vocabulary.ts
 var ErrorCode = {
   // Refusals of a request (body `{ "error": "<code>" }`).
@@ -123,6 +138,29 @@ var WebhookEventType = {
 };
 var SECRET_KEY_ENV = "FS_SECRET_KEY";
 var WEBHOOK_PATH = "/_fs/webhooks";
+var PRODUCT_EVENT_LIMITS = {
+  inBandCount: 20,
+  inBandBytes: 8 * 1024,
+  batchCount: 500,
+  batchBytes: 256 * 1024,
+  nameChars: 64,
+  propertyKeyChars: 128,
+  propertyStringChars: 256,
+  propertiesBytes: 2 * 1024
+};
+var PRODUCT_EVENTS_SIGNED_WINDOW_MS = (60 + 5) * 1e3;
+var PRODUCT_COST_LIMITS = {
+  inBandCount: 20,
+  inBandBytes: 4096,
+  batchCount: 500,
+  batchBytes: 256 * 1024,
+  categoryChars: 64,
+  providerChars: 128,
+  modelChars: 128,
+  quantityKeyChars: 64,
+  quantityCount: 4,
+  requestIdChars: 128
+};
 
 // src/generated/runtime-contract.ts
 var RUNTIME_ERROR_CODES = {
@@ -303,7 +341,10 @@ var FartherShoreError = class extends Error {
     this.name = "FartherShoreError";
     this.code = code;
     if (options.status === void 0) {
-      this.status = statusForCode(code);
+      this.status = null;
+      if (Object.values(ErrorCode).includes(code)) {
+        this.status = statusForCode(code);
+      }
     } else {
       this.status = options.status;
     }
@@ -330,6 +371,9 @@ var FartherShorePermissionError = class extends FartherShoreError {
 function invalidConfiguration(message) {
   return new FartherShoreError(ErrorCode.INVALID_CONFIGURATION, message);
 }
+var PUBLIC_ERROR_CODES = new Set(
+  Object.values(ErrorCode)
+);
 
 // ../contracts/dist/runtime.js
 var FS_SECRET_KEY_ENV = "FS_SECRET_KEY";
@@ -351,6 +395,24 @@ var STREAMING_EXEMPT_CONTENT_TYPES = [
 ];
 var STREAMING_EXEMPT_CONTENT_TYPE_SET2 = new Set(STREAMING_EXEMPT_CONTENT_TYPES);
 var MAX_CONTEXT_HEADER_LENGTH = 16 * 1024;
+var ED25519_SEED_PKCS8_PREFIX = new Uint8Array([
+  48,
+  46,
+  2,
+  1,
+  0,
+  48,
+  5,
+  6,
+  3,
+  43,
+  101,
+  112,
+  4,
+  34,
+  4,
+  32
+]);
 
 // ../contracts/dist/request-signing-v2.js
 var PLATFORM_CERTIFICATE_MAX_LIFETIME_SECONDS = 7 * 24 * 60 * 60;
@@ -633,12 +695,15 @@ async function runMiddleware(fs, options, req, res, next) {
     stripFartherShoreHeaders(req);
     next();
   } catch (error) {
-    fail(res, error, options, req, fs.logger);
+    fail2(res, error, options, req, fs.logger);
   }
 }
 function expressResponseSink(res) {
   return {
     canStampHeaders: () => res.headersSent !== true,
+    onFinish: (listener) => {
+      res.on?.("close", listener);
+    },
     stampHeaders: (headers) => {
       for (const [name, value] of Object.entries(headers)) {
         res.setHeader(name, value);
@@ -654,16 +719,17 @@ function settleMeterOnClose(res, ctx, logger) {
   res.on("close", () => {
     void settleStreamMeter(ctx).then(
       (result) => {
-        if (result !== null && !result.ok) {
-          logger.warn(
-            `[farthershore] stream usage for request ${ctx.requestId} was not recorded: ${result.reason}`
+        if (result && !result.ok && !result.deliveryAttempted) {
+          safeWarn(
+            () => logger.warn("stream usage was not recorded: not_recorded")
           );
         }
       },
       (error) => {
-        logger.warn(
-          `[farthershore] stream usage for request ${ctx.requestId} was not recorded: ${String(error)}`
-        );
+        let code = "not_recorded";
+        if (error instanceof FartherShoreError && typeof error.code === "string")
+          code = error.code;
+        safeWarn(() => logger.warn(`stream usage was not recorded: ${code}`));
       }
     );
   });
@@ -687,12 +753,17 @@ function refusalOf(error) {
     details: {}
   };
 }
-function fail(res, error, options, req, logger) {
+function fail2(res, error, options, req, logger) {
   const refusal = refusalOf(error);
   const report = options.onVerificationError ?? ((d) => {
-    logger.warn(`[farthershore] request rejected (${d.code}): ${d.message}`);
+    safeWarn(
+      () => logger.warn(
+        `[farthershore] request rejected (${d.code}): ${d.message}`
+      )
+    );
   });
-  try {
+  res.status(refusal.status).json({ error: refusal.code, ...refusal.details });
+  safeWarn(() => {
     report({
       code: refusal.code,
       // public-vocabulary-allow(*.message): handed to the server-side hook or logger, never to the caller.
@@ -701,9 +772,7 @@ function fail(res, error, options, req, logger) {
       method: req.method ?? "",
       path: req.url ?? ""
     });
-  } catch {
-  }
-  res.status(refusal.status).json({ error: refusal.code, ...refusal.details });
+  });
 }
 function stripFartherShoreHeaders(req) {
   const headers = req.headers;

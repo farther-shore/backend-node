@@ -245,3 +245,5 @@ export declare const ENVIRONMENT_ENV = "FS_ENVIRONMENT";
  * @category Webhooks
  */
 export declare const WEBHOOK_PATH = "/_fs/webhooks";
+/** Maximum measurements on either request usage transport. */
+export declare const MAX_USAGE_MEASUREMENTS = 50;

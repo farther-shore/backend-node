@@ -1,7 +1,8 @@
 import { WEBHOOK_EVENT_HEADER, WEBHOOK_EVENT_NAMES, WEBHOOK_ID_HEADER, WEBHOOK_SIGNATURE_HEADER, WEBHOOK_TIMESTAMP_HEADER, type VerifyWebhookInput, type WebhookEnvelope, type WebhookEventData, type WebhookEventName, type WebhookVerifyResult } from "./types.js";
+import { isFartherShoreError } from "../core/errors.js";
 import { ErrorCode, WebhookClaimState, WebhookEventType, WebhookOutcome, WebhookVerificationReason } from "../core/vocabulary.js";
 import { type PlatformRootKey } from "../runtime-types.js";
-export { ErrorCode, WEBHOOK_EVENT_HEADER, WEBHOOK_EVENT_NAMES, WEBHOOK_ID_HEADER, WEBHOOK_SIGNATURE_HEADER, WEBHOOK_TIMESTAMP_HEADER, WebhookClaimState, WebhookEventType, WebhookOutcome, WebhookVerificationReason, };
+export { ErrorCode, isFartherShoreError, WEBHOOK_EVENT_HEADER, WEBHOOK_EVENT_NAMES, WEBHOOK_ID_HEADER, WEBHOOK_SIGNATURE_HEADER, WEBHOOK_TIMESTAMP_HEADER, WebhookClaimState, WebhookEventType, WebhookOutcome, WebhookVerificationReason, };
 export type { VerifyWebhookInput, WebhookEnvelope, WebhookEventData, WebhookEventName, WebhookVerifyResult, };
 /**
  * Checks one webhook delivery's signature and timestamp. This is the

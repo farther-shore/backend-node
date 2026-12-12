@@ -128,6 +128,29 @@ var WebhookEventType = {
   WEBHOOK_TEST: "webhook.test"
 };
 var SECRET_KEY_ENV = "FS_SECRET_KEY";
+var PRODUCT_EVENT_LIMITS = {
+  inBandCount: 20,
+  inBandBytes: 8 * 1024,
+  batchCount: 500,
+  batchBytes: 256 * 1024,
+  nameChars: 64,
+  propertyKeyChars: 128,
+  propertyStringChars: 256,
+  propertiesBytes: 2 * 1024
+};
+var PRODUCT_EVENTS_SIGNED_WINDOW_MS = (60 + 5) * 1e3;
+var PRODUCT_COST_LIMITS = {
+  inBandCount: 20,
+  inBandBytes: 4096,
+  batchCount: 500,
+  batchBytes: 256 * 1024,
+  categoryChars: 64,
+  providerChars: 128,
+  modelChars: 128,
+  quantityKeyChars: 64,
+  quantityCount: 4,
+  requestIdChars: 128
+};
 
 // src/generated/runtime-contract.ts
 var RUNTIME_ERROR_CODES = {
@@ -314,7 +337,10 @@ var FartherShoreError = class extends Error {
     this.name = "FartherShoreError";
     this.code = code;
     if (options.status === void 0) {
-      this.status = statusForCode(code);
+      this.status = null;
+      if (Object.values(ErrorCode).includes(code)) {
+        this.status = statusForCode(code);
+      }
     } else {
       this.status = options.status;
     }
@@ -328,6 +354,14 @@ var FartherShoreError = class extends Error {
 };
 function invalidConfiguration(message) {
   return new FartherShoreError(ErrorCode.INVALID_CONFIGURATION, message);
+}
+var PUBLIC_ERROR_CODES = new Set(
+  Object.values(ErrorCode)
+);
+function isFartherShoreError(error) {
+  if (!(error instanceof FartherShoreError)) return false;
+  const code = error.code;
+  return typeof code === "string" && PUBLIC_ERROR_CODES.has(code);
 }
 
 // ../contracts/dist/runtime.js
@@ -355,6 +389,24 @@ async function hashBody(body) {
   return toHex(new Uint8Array(digest));
 }
 var MAX_CONTEXT_HEADER_LENGTH = 16 * 1024;
+var ED25519_SEED_PKCS8_PREFIX = new Uint8Array([
+  48,
+  46,
+  2,
+  1,
+  0,
+  48,
+  5,
+  6,
+  3,
+  43,
+  101,
+  112,
+  4,
+  34,
+  4,
+  32
+]);
 function toHex(bytes) {
   let out = "";
   for (const b of bytes)
@@ -1206,6 +1258,7 @@ export {
   WebhookSettlement,
   WebhookVerificationReason,
   createWebhookHandler,
+  isFartherShoreError,
   isWebhookEventType,
   readBoundedRequestBody,
   verifyWebhook

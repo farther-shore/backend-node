@@ -8,7 +8,7 @@ export { FartherShore } from "./core/runtime.js";
 export type { RuntimeWebhookOptions } from "./core/runtime-webhooks.js";
 export type { FartherShoreInitOptions } from "./core/runtime.js";
 export { environment, type EnvironmentSelector, } from "./core/environment-selectors.js";
-export { FartherShoreError, FartherShorePermissionError, type FartherShoreErrorOptions, } from "./core/errors.js";
+export { FartherShoreError, isFartherShoreError, type PublicErrorCode, FartherShorePermissionError, type FartherShoreErrorOptions, } from "./core/errors.js";
 export { verifyRequest, type VerifyRequestInput, type VerifyRequestDeps, type FartherShoreContext, type FartherShoreRequestContext, type HeadersLike, } from "./core/verifyRequest.js";
 export { MEASUREMENTS_VERSION } from "./core/report.js";
 export type { ReportInput, MeasurementReportInput, UnitsReportInput, UnitsConsumed, ReportResult, Measurement, MeasurementValues, MeasurementDimensions, } from "./core/report.js";

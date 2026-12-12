@@ -49,6 +49,8 @@ export type ReportResult = {
     ok: false;
     transport: Transport;
     reason: string;
+    /** Internal ownership: the post-stream terminal outcome already warned. */
+    deliveryAttempted?: true;
     /** The PLATFORM's error code, when the failure came back in a response
      *  body (e.g. `post_stream_request_not_found`). Absent for local faults.
      *  Surfaced so a builder can act on the cause without wrapping fetch. */
@@ -70,11 +72,18 @@ export declare const MEASUREMENTS_VERSION = 1;
 export type ResponseSink = {
     /** True while headers can still be stamped onto the outgoing response. */
     canStampHeaders(): boolean;
+    /** Notify when the response finishes, so pending analytics can warn once.
+     * Custom response adapters should supply this lifecycle hook. */
+    onFinish?(listener: () => void): void;
     /** Stamp the signed metering headers onto the outgoing response. */
     stampHeaders(headers: Record<string, string>): void;
 };
+/** Usage transport custody; response finish deliberately leaves late usage open. */
+export type ReporterPhase = "open" | "stamped" | "post_stream_pending" | "finalized";
 /** Everything `report()` needs that only the runtime can provide. */
 export type ReportChannels = {
+    onPhaseChange?: (phase: ReporterPhase) => void;
+    onWarn?: (message: string) => void;
     /** Sign the payload into `x-fs-metering*` headers (may resolve `{}`). */
     computeHeaders(payload: ResponseMeteringUsagePayload): Promise<Record<string, string>>;
     /** Deliver over the attested post-stream channel. */
@@ -104,11 +113,6 @@ export type ReportChannels = {
  * — a batch rides the single callback atomically.
  */
 export type ReportFn = (input: ReportInput | readonly ReportInput[]) => Promise<ReportResult>;
-/**
- * Build the bound `report()` verb for a verified context. The returned function
- * validates, picks its own transport, and never asks the caller for identity.
- */
-export declare function createReportFn(channels: ReportChannels): ReportFn;
 /**
  * The `report()` stub attached to a context produced by the BARE
  * `verifyRequest()` primitive (no runtime, therefore no metering channel). It
