@@ -57,6 +57,7 @@ var ErrorCode = {
   INVALID_METER_KEY: "invalid_meter_key",
   INVALID_METER_VALUE: "invalid_meter_value",
   INVALID_UNITS_CONSUMED: "invalid_units_consumed",
+  INVALID_BACKGROUND_USAGE: "invalid_background_usage",
   // An option the client cannot honour. Never an HTTP answer.
   INVALID_CONFIGURATION: "invalid_configuration"
 };
@@ -98,6 +99,7 @@ var ERROR_CODE_STATUS = {
   [ErrorCode.INVALID_METER_KEY]: null,
   [ErrorCode.INVALID_METER_VALUE]: null,
   [ErrorCode.INVALID_UNITS_CONSUMED]: null,
+  [ErrorCode.INVALID_BACKGROUND_USAGE]: null,
   [ErrorCode.INVALID_CONFIGURATION]: null
 };
 function statusForCode(code) {
@@ -1192,7 +1194,6 @@ function assertValues(values) {
   if (entries.length === 0) {
     throw invalidKey("report() requires at least one measure in values");
   }
-  const out = {};
   for (const [measure, value] of entries) {
     assertKey(measure, "measure");
     if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
@@ -1201,16 +1202,14 @@ function assertValues(values) {
         `values.${measure} must be a non-negative safe integer`
       );
     }
-    out[measure] = value;
   }
-  return out;
+  return Object.fromEntries(entries);
 }
 function assertDims(dims) {
   if (!dims || typeof dims !== "object" || Array.isArray(dims)) {
     throw invalidKey("report() dims must be an object of dimension selectors");
   }
   const entries = Object.entries(dims).sort(byKey);
-  const out = {};
   for (const [dimension, value] of entries) {
     assertKey(dimension, "dimension");
     if (typeof value !== "string" || !DIMENSION_VALUE_RE.test(value)) {
@@ -1218,9 +1217,8 @@ function assertDims(dims) {
         `dims.${dimension} must be a 1-128 character selector value`
       );
     }
-    out[dimension] = value;
   }
-  return out;
+  return Object.fromEntries(entries);
 }
 function assertKey(value, label) {
   if (typeof value !== "string" || !KEY_RE.test(value)) {
@@ -1240,6 +1238,13 @@ function checkMeasurementCount(count) {
       `A request reports at most ${MAX_USAGE_MEASUREMENTS} measurements, received ${count}: combine values into fewer meters or use the stream meter.`
     );
   }
+}
+
+// src/core/trim-trailing-slashes.ts
+function trimTrailingSlashes(value) {
+  let end = value.length;
+  while (end > 0 && value[end - 1] === "/") end -= 1;
+  return value.slice(0, end);
 }
 
 // src/runtime-types.ts
@@ -1303,6 +1308,13 @@ var DEADLINE_MS = {
   /** Boot-time route drift report; fail-open at the caller. */
   report: 1e4
 };
+var MAX_RESPONSE_BYTES = 1048576;
+var ResponseTooLargeError = class extends Error {
+  constructor(limit) {
+    super(`response body exceeded ${limit} bytes and was cancelled`);
+    this.name = "ResponseTooLargeError";
+  }
+};
 var DeadlineExceededError = class extends Error {
   operation;
   constructor(operation, timeoutMs) {
@@ -1326,51 +1338,166 @@ async function fetchWithDeadline(fetchImpl, input, init, operation, options = {}
     throw cause;
   }
 }
-
-// src/core/trim-trailing-slashes.ts
-function trimTrailingSlashes(value) {
-  let end = value.length;
-  while (end > 0 && value[end - 1] === "/") end -= 1;
-  return value.slice(0, end);
+async function readBoundedText(response, limit = MAX_RESPONSE_BYTES) {
+  const body = response.body;
+  if (!body) {
+    const text = await response.text();
+    if (byteLength(text) > limit) throw new ResponseTooLargeError(limit);
+    return text;
+  }
+  const reader = body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    for (; ; ) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      total += value.byteLength;
+      if (total > limit) {
+        await reader.cancel();
+        throw new ResponseTooLargeError(limit);
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const joined = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    joined.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new TextDecoder().decode(joined);
+}
+async function readBoundedJson(response, limit = MAX_RESPONSE_BYTES) {
+  return JSON.parse(await readBoundedText(response, limit));
+}
+function byteLength(text) {
+  return new TextEncoder().encode(text).byteLength;
 }
 
-// src/core/post-stream-usage.ts
-var METER_KEY_RE = /^[a-z0-9_]{1,64}$/;
+// src/core/usage-delivery.ts
 function deliveryErrorMessage(status, code, platformMessage) {
   if (!code) return `metering endpoint returned ${status}`;
   if (!platformMessage) return `metering endpoint returned ${status} ${code}`;
   return `metering endpoint returned ${status} ${code}: ${platformMessage}`;
 }
-var PostStreamDeliveryError = class extends Error {
+var UsageDeliveryError = class extends Error {
   constructor(status, code, platformMessage) {
     super(deliveryErrorMessage(status, code, platformMessage));
     this.status = status;
     this.code = code;
     this.platformMessage = platformMessage;
-    this.name = "PostStreamDeliveryError";
+    this.name = "UsageDeliveryError";
   }
   status;
   code;
   platformMessage;
 };
+async function deliverUsage(url, event, credential, read, options = {}) {
+  const fetchImpl = options.fetchImpl ?? globalThis.fetch;
+  const wait = options.sleep ?? sleep;
+  const retryDelaysMs = options.retryDelaysMs ?? [100, 250, 500];
+  const maxRetryDelayMs = options.maxRetryDelayMs ?? 1e4;
+  const body = JSON.stringify(event);
+  const signature = await signPayload(body, credential);
+  for (let attempt = 0; ; attempt += 1) {
+    let delayMs = retryDelaysMs[attempt];
+    let response;
+    try {
+      response = await fetchWithDeadline(
+        fetchImpl,
+        url,
+        {
+          method: "POST",
+          headers: {
+            [HTTP_HEADER_NAMES.authorization]: `${BEARER_PREFIX}${credential}`,
+            [HTTP_HEADER_NAMES.contentType]: JSON_CONTENT_TYPE,
+            [HTTP_HEADER_NAMES.accept]: JSON_CONTENT_TYPE,
+            [RUNTIME_RESPONSE_METERING_CONTRACT.headers.signature]: signature
+          },
+          body
+        },
+        "postStreamUsage"
+      );
+      if (response.ok) return await read(response);
+    } catch (cause) {
+      if (delayMs === void 0) throw cause;
+      await wait(delayMs);
+      continue;
+    }
+    const platformError = await readPlatformError(response);
+    if (delayMs === void 0 || !isRetryableStatus(response.status)) {
+      throw new UsageDeliveryError(
+        response.status,
+        platformError.code,
+        // public-vocabulary-allow(*.message): the platform's public answer to this builder's own report.
+        platformError.message
+      );
+    }
+    const asked = retryAfterMs(response.headers);
+    if (asked !== null) delayMs = Math.min(asked, maxRetryDelayMs);
+    await wait(delayMs);
+  }
+}
+function deliveryFailure(error) {
+  let reason = String(error);
+  if (error instanceof Error) reason = error.message;
+  const failure = { ok: false, reason };
+  if (error instanceof UsageDeliveryError) {
+    failure.status = error.status;
+    if (error.code) failure.code = error.code;
+    if (error.platformMessage) failure.message = error.platformMessage;
+  }
+  return failure;
+}
+async function readPlatformError(response) {
+  try {
+    const body = await readBoundedJson(response);
+    const platformError = {};
+    if (typeof body.error?.code === "string") {
+      platformError.code = body.error.code;
+    }
+    if (typeof body.error?.message === "string") {
+      platformError.message = body.error.message;
+    }
+    return platformError;
+  } catch {
+    return {};
+  }
+}
+function isRetryableStatus(status) {
+  return status === 429 || status >= 500 && status <= 599;
+}
+function retryAfterMs(headers) {
+  const raw = headers.get(HTTP_HEADER_NAMES.retryAfter);
+  if (!raw) return null;
+  const seconds = Number(raw);
+  if (Number.isFinite(seconds) && seconds >= 0) return seconds * 1e3;
+  const dateMs = Date.parse(raw);
+  if (!Number.isFinite(dateMs)) return null;
+  return Math.max(0, dateMs - Date.now());
+}
+function sleep(delayMs) {
+  return new Promise((resolve) => setTimeout(resolve, delayMs));
+}
+
+// src/core/post-stream-usage.ts
+var METER_KEY_RE = /^[a-z0-9_]{1,64}$/;
 var PostStreamUsageClient = class {
   config;
   endpoint;
-  fetchImpl;
   newNonce;
   logger;
-  sleep;
-  retryDelaysMs;
-  maxRetryDelayMs;
+  delivery;
   constructor(options) {
     this.config = options.config;
     this.endpoint = resolveEndpoint(options.config.endpoint, options.coreUrl);
-    this.fetchImpl = options.fetchImpl ?? globalThis.fetch;
     this.newNonce = options.newNonce ?? (() => crypto.randomUUID());
     this.logger = options.logger ?? ((message) => console.warn(message));
-    this.sleep = options.sleep ?? sleep;
-    this.retryDelaysMs = options.retryDelaysMs ?? [100, 250, 500];
-    this.maxRetryDelayMs = options.maxRetryDelayMs ?? 1e4;
+    this.delivery = options;
   }
   reportUsage(input) {
     return new Promise((resolve, reject) => {
@@ -1413,69 +1540,17 @@ var PostStreamUsageClient = class {
       if (input.measurements) {
         event.measurements = this.validateMeasurements(input.measurements);
       }
-      const body = JSON.stringify(event);
-      const headerSignature = await signPayload(body, this.config.credential);
-      for (let attempt = 0; ; attempt += 1) {
-        let response;
-        try {
-          response = await fetchWithDeadline(
-            this.fetchImpl,
-            input.reportUrl || this.endpoint,
-            {
-              method: "POST",
-              headers: {
-                [HTTP_HEADER_NAMES.authorization]: `${BEARER_PREFIX}${this.config.credential}`,
-                [HTTP_HEADER_NAMES.contentType]: JSON_CONTENT_TYPE,
-                [HTTP_HEADER_NAMES.accept]: JSON_CONTENT_TYPE,
-                [RUNTIME_RESPONSE_METERING_CONTRACT.headers.signature]: headerSignature
-              },
-              body
-            },
-            "postStreamUsage"
-          );
-        } catch (cause) {
-          const delayMs2 = this.retryDelayForAttempt(
-            this.retryDelaysMs,
-            attempt,
-            null
-          );
-          if (delayMs2 === null) throw cause;
-          await this.sleep(delayMs2);
-          continue;
-        }
-        if (response.ok) return { ok: true };
-        const platformError = await readPlatformError(response);
-        let delayMs = null;
-        if (isRetryableStatus(response.status)) {
-          delayMs = this.retryDelayForAttempt(
-            this.retryDelaysMs,
-            attempt,
-            retryAfterMs(response.headers)
-          );
-        }
-        if (delayMs === null) {
-          throw new PostStreamDeliveryError(
-            response.status,
-            platformError.code,
-            platformError.message
-          );
-        }
-        await this.sleep(delayMs);
-      }
+      await deliverUsage(
+        input.reportUrl || this.endpoint,
+        event,
+        this.config.credential,
+        // Accepting it is the whole answer.
+        async () => void 0,
+        this.delivery
+      );
+      return { ok: true };
     } catch (error) {
-      let reason = String(error);
-      if (error instanceof Error) reason = error.message;
-      if (error instanceof PostStreamDeliveryError) {
-        const failure = {
-          ok: false,
-          reason,
-          status: error.status
-        };
-        if (error.code) failure.code = error.code;
-        if (error.platformMessage) failure.message = error.platformMessage;
-        return failure;
-      }
-      return { ok: false, reason };
+      return deliveryFailure(error);
     }
   }
   /** Enforce the token's meter scope + per-event bounds on the measurement lane. */
@@ -1497,43 +1572,7 @@ var PostStreamUsageClient = class {
     }
     return measurements;
   }
-  retryDelayForAttempt(schedule, attempt, retryAfterMs2) {
-    const fallback = schedule[attempt];
-    if (fallback === void 0) return null;
-    if (retryAfterMs2 === null) return fallback;
-    return Math.min(retryAfterMs2, this.maxRetryDelayMs);
-  }
 };
-async function readPlatformError(response) {
-  try {
-    const body = await response.json();
-    const platformError = {};
-    if (typeof body.error?.code === "string") {
-      platformError.code = body.error.code;
-    }
-    if (typeof body.error?.message === "string") {
-      platformError.message = body.error.message;
-    }
-    return platformError;
-  } catch {
-    return {};
-  }
-}
-function isRetryableStatus(status) {
-  return status === 429 || status >= 500 && status <= 599;
-}
-function retryAfterMs(headers) {
-  const raw = headers.get(HTTP_HEADER_NAMES.retryAfter);
-  if (!raw) return null;
-  const seconds = Number(raw);
-  if (Number.isFinite(seconds) && seconds >= 0) return seconds * 1e3;
-  const dateMs = Date.parse(raw);
-  if (!Number.isFinite(dateMs)) return null;
-  return Math.max(0, dateMs - Date.now());
-}
-function sleep(delayMs) {
-  return new Promise((resolve) => setTimeout(resolve, delayMs));
-}
 function validateAndSortUsage(usage, label, config, enforceMeterScope) {
   const entries = Object.entries(usage).sort(([a], [b]) => compareKeys2(a, b));
   for (const [meter, qty] of entries) {

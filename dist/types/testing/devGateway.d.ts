@@ -1,7 +1,8 @@
 import { type ResponseMeteringUsagePayload } from "../response-metering.js";
 import { type RuntimeBootstrapResponse, type RuntimeEnvironmentLabel, type RuntimePostStreamUsageEvent } from "../runtime-types.js";
+import type { BackgroundUsageEvent, BackgroundUsageResult } from "../core/background-usage.js";
 import type { DevMode } from "./traceSink.js";
-import type { DevSignerKeys } from "./signers.js";
+import { type DevSignerKeys } from "./signers.js";
 export declare const DEV_CORE_URL = "https://dev-gateway.farthershore.local";
 export declare const DEV_METERING_ENDPOINT: string;
 /** Options for {@link createDevGateway}. */
@@ -35,7 +36,18 @@ export type DevGatewayOptions = {
     routeIds?: string[];
     /** Called for each captured attested post-stream report. */
     onReportUsage?: (event: RuntimePostStreamUsageEvent) => void;
+    /** Called once for each background usage event id. */
+    onBackgroundUsage?: (event: BackgroundUsageEvent) => void;
+    /**
+     * What each background usage report is answered, such as a stop.
+     * @default `{ stop: false }` for every report
+     */
+    backgroundUsageReply?: (event: BackgroundUsageEvent) => BackgroundUsageReply;
 };
+/** What the fake platform answers to background usage. */
+export type BackgroundUsageReply = Omit<Extract<BackgroundUsageResult, {
+    ok: true;
+}>, "ok">;
 export type DevGateway = {
     /** Inject this as `fetchImpl` when constructing the FartherShore runtime. */
     fetchImpl: typeof fetch;
@@ -43,6 +55,8 @@ export type DevGateway = {
     bootstrap: RuntimeBootstrapResponse;
     /** Every captured attested post-stream usage report. */
     reportUsageEvents: RuntimePostStreamUsageEvent[];
+    /** Every captured background usage report, once per event id. */
+    backgroundUsageEvents: BackgroundUsageEvent[];
     /** Verify and consume response headers, bound to the originating request. */
     acceptResponse(headers: Headers, request: {
         method: string;

@@ -2,7 +2,7 @@ import { FartherShore } from "../core/runtime.js";
 import { createExpressHandler, type ExpressMiddleware, type MiddlewareOptions } from "../adapters/express.js";
 import { type PermissionCarrier } from "../core/permissions.js";
 import { type Logger } from "../core/logger.js";
-import { type DevGateway } from "./devGateway.js";
+import { type DevGateway, type DevGatewayOptions } from "./devGateway.js";
 import { DevUsageSink } from "./usageSink.js";
 import { DevTraceSink, type DevMode } from "./traceSink.js";
 import { type DevSignerKeys } from "./signers.js";
@@ -59,6 +59,11 @@ export type CreateDevRuntimeOptions = {
     keys?: DevSignerKeys;
     /** Where the runtime writes its warnings. Defaults to `console.warn`. */
     logger?: Logger;
+    /**
+     * What each background usage report is answered, such as a stop.
+     * @default `{ stop: false }` for every report
+     */
+    backgroundUsageReply?: DevGatewayOptions["backgroundUsageReply"];
 };
 /** The dev harness returned by `createDevRuntime` and attached as `fs.dev`. */
 export type DevRuntime = {

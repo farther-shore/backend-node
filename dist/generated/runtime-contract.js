@@ -42,6 +42,7 @@ var ErrorCode = {
   INVALID_METER_KEY: "invalid_meter_key",
   INVALID_METER_VALUE: "invalid_meter_value",
   INVALID_UNITS_CONSUMED: "invalid_units_consumed",
+  INVALID_BACKGROUND_USAGE: "invalid_background_usage",
   // An option the client cannot honour. Never an HTTP answer.
   INVALID_CONFIGURATION: "invalid_configuration"
 };
@@ -83,6 +84,7 @@ var ERROR_CODE_STATUS = {
   [ErrorCode.INVALID_METER_KEY]: null,
   [ErrorCode.INVALID_METER_VALUE]: null,
   [ErrorCode.INVALID_UNITS_CONSUMED]: null,
+  [ErrorCode.INVALID_BACKGROUND_USAGE]: null,
   [ErrorCode.INVALID_CONFIGURATION]: null
 };
 var SECRET_KEY_ENV = "FS_SECRET_KEY";

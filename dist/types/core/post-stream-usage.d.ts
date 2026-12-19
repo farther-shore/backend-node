@@ -1,4 +1,5 @@
-import { type RuntimeMeteringConfig } from "../runtime-types.js";
+import type { RuntimeMeteringConfig } from "../runtime-types.js";
+import { type UsageDeliveryFailure, type UsageDeliveryOptions } from "./usage-delivery.js";
 export type ReportUsageInput = {
     requestId: string;
     subscriptionId: string;
@@ -26,31 +27,12 @@ export type ReportUsageInput = {
 };
 export type ReportUsageResult = {
     ok: true;
-} | {
-    ok: false;
-    /** Human-readable summary, suitable for a log line. */
-    reason: string;
-    /** The PLATFORM's error code when the failure came back in a response
-     *  body (e.g. `post_stream_request_not_found`). Absent for local
-     *  validation faults and transport errors. */
-    code?: string;
-    /** The platform's own error message, verbatim. */
-    message?: string;
-    /** HTTP status of the final attempt, when there was one. */
-    status?: number;
-};
-export type PostStreamUsageClientOptions = {
+} | UsageDeliveryFailure;
+export type PostStreamUsageClientOptions = UsageDeliveryOptions & {
     config: RuntimeMeteringConfig;
     coreUrl?: string;
-    fetchImpl?: typeof fetch;
     newNonce?: () => string;
     logger?: (message: string) => void;
-    /** Injectable for tests; defaults to a normal timer-backed delay. */
-    sleep?: (delayMs: number) => Promise<void>;
-    /** Backoff after each retryable transport/5xx/429 failure. */
-    retryDelaysMs?: readonly number[];
-    /** Upper bound for Retry-After sleeps; defaults to 10 seconds. */
-    maxRetryDelayMs?: number;
 };
 /**
  * Best-effort, attested post-stream billing reporter. The callback is
@@ -60,16 +42,12 @@ export type PostStreamUsageClientOptions = {
 export declare class PostStreamUsageClient {
     private readonly config;
     private readonly endpoint;
-    private readonly fetchImpl;
     private readonly newNonce;
     private readonly logger;
-    private readonly sleep;
-    private readonly retryDelaysMs;
-    private readonly maxRetryDelayMs;
+    private readonly delivery;
     constructor(options: PostStreamUsageClientOptions);
     reportUsage(input: ReportUsageInput): Promise<ReportUsageResult>;
     private deliver;
     /** Enforce the token's meter scope + per-event bounds on the measurement lane. */
     private validateMeasurements;
-    private retryDelayForAttempt;
 }

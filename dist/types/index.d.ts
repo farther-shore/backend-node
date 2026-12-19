@@ -1,7 +1,7 @@
 import { FartherShore, type FartherShoreInitOptions } from "./core/runtime.js";
 import { createExpressHandler, type ExpressMiddleware, type MiddlewareOptions } from "./adapters/express.js";
 import { type PermissionCarrier } from "./core/permissions.js";
-export { BACKEND_ENV, CredentialKind, ENVIRONMENT_ENV, EnvironmentKind, ErrorCode, MemberVia, ReplayMode, SECRET_KEY_ENV, SubjectKind, Transport, WEBHOOK_PATH, WebhookClaimState, WebhookEventType, WebhookOutcome, WebhookVerificationReason, statusForCode, type HttpErrorCode, type NonHttpErrorCode, } from "./core/vocabulary.js";
+export { BACKEND_ENV, BackgroundUsageStopReason, CredentialKind, ENVIRONMENT_ENV, EnvironmentKind, ErrorCode, MemberVia, ReplayMode, SECRET_KEY_ENV, SubjectKind, Transport, WEBHOOK_PATH, WebhookClaimState, WebhookEventType, WebhookOutcome, WebhookVerificationReason, statusForCode, type HttpErrorCode, type NonHttpErrorCode, } from "./core/vocabulary.js";
 export type { Logger } from "./core/logger.js";
 export type { MeterStreamFn, StreamMeter } from "./core/stream-meter.js";
 export { FartherShore } from "./core/runtime.js";
@@ -12,6 +12,7 @@ export { FartherShoreError, isFartherShoreError, type PublicErrorCode, FartherSh
 export { verifyRequest, type VerifyRequestInput, type VerifyRequestDeps, type FartherShoreContext, type FartherShoreRequestContext, type HeadersLike, } from "./core/verifyRequest.js";
 export { MEASUREMENTS_VERSION } from "./core/report.js";
 export type { ReportInput, MeasurementReportInput, UnitsReportInput, UnitsConsumed, ReportResult, Measurement, MeasurementValues, MeasurementDimensions, } from "./core/report.js";
+export type { BackgroundUsageInput, BackgroundUsageResult, } from "./core/background-usage.js";
 export { decodeContextClaims, principalFromContextClaims, } from "./core/verifyContext.js";
 export type { FartherShoreSignedContext, ConsumerPrincipal, } from "./core/verifyContext.js";
 export { requireMember, requirePrincipal, requireService, credentialKind, isPortalSession, type MemberSubject, type RequirePrincipalOptions, type ServiceSubject, type PrincipalCarrier, } from "./core/subject.js";

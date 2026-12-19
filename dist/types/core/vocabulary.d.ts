@@ -55,12 +55,13 @@ export declare const ErrorCode: {
     readonly INVALID_METER_KEY: "invalid_meter_key";
     readonly INVALID_METER_VALUE: "invalid_meter_value";
     readonly INVALID_UNITS_CONSUMED: "invalid_units_consumed";
+    readonly INVALID_BACKGROUND_USAGE: "invalid_background_usage";
     readonly INVALID_CONFIGURATION: "invalid_configuration";
 };
 /** One of the {@link ErrorCode} values. @category Errors */
 export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode];
 /** The codes raised to your code but never sent as an HTTP answer. */
-export type NonHttpErrorCode = typeof ErrorCode.INVALID_METER_KEY | typeof ErrorCode.INVALID_METER_VALUE | typeof ErrorCode.INVALID_UNITS_CONSUMED | typeof ErrorCode.INVALID_CONFIGURATION;
+export type NonHttpErrorCode = typeof ErrorCode.INVALID_METER_KEY | typeof ErrorCode.INVALID_METER_VALUE | typeof ErrorCode.INVALID_UNITS_CONSUMED | typeof ErrorCode.INVALID_BACKGROUND_USAGE | typeof ErrorCode.INVALID_CONFIGURATION;
 /** The codes that are answered with an HTTP status. */
 export type HttpErrorCode = Exclude<ErrorCode, NonHttpErrorCode>;
 /**
@@ -98,6 +99,19 @@ export declare const Transport: {
 };
 /** One of the {@link Transport} values. @category Usage */
 export type Transport = (typeof Transport)[keyof typeof Transport];
+/**
+ * Why a customer's background work should stop: their balance is used up, they
+ * reached a limit, or their subscription no longer serves them.
+ *
+ * @category Usage
+ */
+export declare const BackgroundUsageStopReason: {
+    readonly BALANCE_EXHAUSTED: "balance_exhausted";
+    readonly LIMIT_REACHED: "limit_reached";
+    readonly CUSTOMER_INACTIVE: "customer_inactive";
+};
+/** One of the {@link BackgroundUsageStopReason} values. @category Usage */
+export type BackgroundUsageStopReason = (typeof BackgroundUsageStopReason)[keyof typeof BackgroundUsageStopReason];
 /**
  * Whether the caller is a member (a person) or a service account.
  *

@@ -1,5 +1,7 @@
 import { type CanonicalSigningInput, type PlatformRootKey } from "../runtime-types.js";
 import type { FartherShoreSignedContext } from "../core/verifyContext.js";
+/** Where a customer's address takes late and background usage reports. */
+export declare const USAGE_REPORTS_PATH = "/_fs/usage/reports";
 export declare const TEST_KID = "fs-runtime-test-2026";
 export declare const TEST_PRIVATE_JWK: JsonWebKey;
 export declare const TEST_PUBLIC_JWK: JsonWebKey;

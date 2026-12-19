@@ -6,6 +6,11 @@ versions may include breaking changes.
 
 ## [Unreleased]
 
+## [0.34.0] - 2026-12-18
+
+- `fs.reportBackgroundUsage()` reports usage that no request caused, such as a running sandbox or stored data. The answer says whether the customer's work should stop (`BackgroundUsageStopReason`) and what is left of their balance. It needs no startup call.
+- `createDevRuntime()` records background usage, and `backgroundUsageReply` lets a test tell your backend to stop.
+
 ## [0.33.1] - 2026-12-11
 
 - The `@farthershore/backend/internal` declarations compile on their own again: its `createReportFn` is typed as `report()` alone, so stripped internal types no longer leak into the published files.

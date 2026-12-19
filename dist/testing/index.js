@@ -9000,8 +9000,8 @@ var capitalizeFirstCharacter, error33;
 var init_lt = __esm({
   "../../node_modules/.pnpm/zod@4.6.7_patch_hash=597ab006bbb980f37ab49f210d34b83ef3a54a25a75bfaa13246766e745b7800/node_modules/zod/v4/locales/lt.js"() {
     init_util();
-    capitalizeFirstCharacter = (text) => {
-      return text.charAt(0).toUpperCase() + text.slice(1);
+    capitalizeFirstCharacter = (text2) => {
+      return text2.charAt(0).toUpperCase() + text2.slice(1);
     };
     error33 = () => {
       const Sizable = {
@@ -15818,7 +15818,7 @@ function foldObjects(members2) {
     objects.push(member2);
   }
   const properties = {};
-  const required2 = /* @__PURE__ */ new Set();
+  const required3 = /* @__PURE__ */ new Set();
   for (const object3 of objects) {
     for (const key2 in object3.properties) {
       if (Object.prototype.hasOwnProperty.call(properties, key2))
@@ -15835,11 +15835,11 @@ function foldObjects(members2) {
       assignProp(properties, key2, merged);
     }
     for (const key2 of object3.required ?? [])
-      required2.add(key2);
+      required3.add(key2);
   }
   const folded = { type: "object", properties };
-  if (required2.size)
-    folded.required = [...required2];
+  if (required3.size)
+    folded.required = [...required3];
   if (objects.every((object3) => object3.additionalProperties === false)) {
     folded.additionalProperties = false;
   } else {
@@ -20917,10 +20917,18 @@ var init_meter_names = __esm({
   }
 });
 
+// ../contracts/dist/calendar.js
+var init_calendar = __esm({
+  "../contracts/dist/calendar.js"() {
+    "use strict";
+  }
+});
+
 // ../contracts/dist/billing-months.js
 var init_billing_months = __esm({
   "../contracts/dist/billing-months.js"() {
     "use strict";
+    init_calendar();
   }
 });
 
@@ -21909,6 +21917,7 @@ var ErrorCode = {
   INVALID_METER_KEY: "invalid_meter_key",
   INVALID_METER_VALUE: "invalid_meter_value",
   INVALID_UNITS_CONSUMED: "invalid_units_consumed",
+  INVALID_BACKGROUND_USAGE: "invalid_background_usage",
   // An option the client cannot honour. Never an HTTP answer.
   INVALID_CONFIGURATION: "invalid_configuration"
 };
@@ -21950,6 +21959,7 @@ var ERROR_CODE_STATUS = {
   [ErrorCode.INVALID_METER_KEY]: null,
   [ErrorCode.INVALID_METER_VALUE]: null,
   [ErrorCode.INVALID_UNITS_CONSUMED]: null,
+  [ErrorCode.INVALID_BACKGROUND_USAGE]: null,
   [ErrorCode.INVALID_CONFIGURATION]: null
 };
 function statusForCode(code) {
@@ -22506,16 +22516,16 @@ function b64urlEncode(bytes4) {
     binary += String.fromCharCode(byte);
   return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
-function b64urlDecode(text) {
-  if (text === "" || !B64URL.test(text))
+function b64urlDecode(text2) {
+  if (text2 === "" || !B64URL.test(text2))
     return null;
   try {
-    const padded = text.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - text.length % 4) % 4);
+    const padded = text2.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - text2.length % 4) % 4);
     const binary = atob(padded);
     const out = new Uint8Array(binary.length);
     for (let i = 0; i < binary.length; i += 1)
       out[i] = binary.charCodeAt(i);
-    return b64urlEncode(out) === text ? out : null;
+    return b64urlEncode(out) === text2 ? out : null;
   } catch {
     return null;
   }
@@ -22541,8 +22551,8 @@ function serializeLines(order, values) {
     return `${field}${KV}${value}`;
   }).join(LINE);
 }
-function parseLines(order, text) {
-  const lines = text.split(LINE);
+function parseLines(order, text2) {
+  const lines = text2.split(LINE);
   if (lines.length !== order.length)
     return null;
   const out = {};
@@ -22615,9 +22625,9 @@ function buildPlatformCertificateText(claims) {
   });
 }
 async function issuePlatformCertificate(claims, rootPrivateKey) {
-  const text = buildPlatformCertificateText(claims);
-  const signature = await ed25519Sign(rootPrivateKey, text);
-  return `${b64urlEncode(new TextEncoder().encode(text))}.${signature}`;
+  const text2 = buildPlatformCertificateText(claims);
+  const signature = await ed25519Sign(rootPrivateKey, text2);
+  return `${b64urlEncode(new TextEncoder().encode(text2))}.${signature}`;
 }
 function parsePlatformCertificate(wire) {
   const parts = wire.split(".");
@@ -22626,13 +22636,13 @@ function parsePlatformCertificate(wire) {
   const textBytes = b64urlDecode(parts[0]);
   if (textBytes === null)
     return null;
-  let text;
+  let text2;
   try {
-    text = new TextDecoder("utf-8", { fatal: true }).decode(textBytes);
+    text2 = new TextDecoder("utf-8", { fatal: true }).decode(textBytes);
   } catch {
     return null;
   }
-  const fields = parseLines(PLATFORM_CERTIFICATE_FIELDS, text);
+  const fields = parseLines(PLATFORM_CERTIFICATE_FIELDS, text2);
   if (fields === null || fields["fs-certificate"] !== CERTIFICATE_VERSION) {
     return null;
   }
@@ -22651,7 +22661,7 @@ function parsePlatformCertificate(wire) {
       notAfter,
       rootKid: fields["root-kid"]
     },
-    text,
+    text: text2,
     signature: parts[1]
   };
 }
@@ -22934,6 +22944,7 @@ var deriveUsageSigningKey2 = deriveUsageSigningKey;
 var verifyWithUsageKey = verifyCanonicalSignature;
 
 // src/testing/signers.ts
+var USAGE_REPORTS_PATH = "/_fs/usage/reports";
 var TEST_KID = "fs-runtime-test-2026";
 var TEST_PRIVATE_JWK = {
   kty: "OKP",
@@ -22994,7 +23005,7 @@ async function makeSignedRequest(spec = {}) {
     // Bind the X-Fs-Context hash (empty context → SHA-256 of "").
     contextHash: await hashContextToken2(spec.contextToken),
     keyIds: [...spec.keyIds ?? defaultKeyIds].sort(),
-    reportUrl: spec.reportUrl ?? "https://api.test/_fs/usage/reports",
+    reportUrl: spec.reportUrl ?? `https://api.test${USAGE_REPORTS_PATH}`,
     certificateKid: kid
   };
   const certificate = await certify({
@@ -23080,6 +23091,177 @@ function generateDevSignerKeys() {
 function cryptoRandom() {
   return crypto.randomUUID().replace(/-/g, "").slice(0, 16);
 }
+
+// src/testing/personas.ts
+function definePersona(def) {
+  return def;
+}
+var DEFAULT_PERSONAS = {
+  owner: definePersona({
+    name: "owner",
+    permissions: ["*"],
+    roles: ["owner"],
+    subjectKey: "owner"
+  }),
+  admin: definePersona({
+    name: "admin",
+    permissions: ["*"],
+    roles: ["admin"],
+    subjectKey: "admin"
+  }),
+  // A signed-in member with no grants. Its name is the member subject kind.
+  [SubjectKind.MEMBER]: definePersona({
+    name: SubjectKind.MEMBER,
+    permissions: [],
+    roles: [SubjectKind.MEMBER],
+    subjectKey: SubjectKind.MEMBER
+  }),
+  anonymous: definePersona({ name: "anonymous", anonymous: true })
+};
+function normalizeBody(body) {
+  if (body === null || body === void 0) return null;
+  if (typeof body === "string") return new TextEncoder().encode(body);
+  if (body instanceof Uint8Array) return body;
+  if (body instanceof ArrayBuffer) return new Uint8Array(body);
+  return null;
+}
+function normalizeMethod(method) {
+  return (method ?? "GET").toUpperCase();
+}
+function mergeHeaders(initHeaders, signedHeaders) {
+  const headers = new Headers(initHeaders);
+  for (const [name, value] of Object.entries(signedHeaders)) {
+    headers.set(name, value);
+  }
+  return headers;
+}
+function buildContextClaim(persona, businessId) {
+  const memberId = persona.actor?.id ?? `user_${persona.name}`;
+  const claims = {
+    cv: 2,
+    sub: memberId,
+    subjectKind: SubjectKind.MEMBER,
+    org: persona.orgId ?? "org_dev",
+    // Business binding: the signed-context businessId claim MUST equal the
+    // signed request businessId or verifyRequest rejects it as tamper evidence.
+    businessId,
+    compiledPlanId: persona.compiledPlanId ?? "plan_dev",
+    subscriptionId: persona.subscriptionId ?? "sub_dev",
+    subscriberId: persona.subscriberId ?? "subscriber_dev",
+    environmentId: persona.environmentId ?? null,
+    subjectKey: persona.subjectKey ?? persona.name
+  };
+  if (persona.permissions !== void 0) {
+    claims.permissions = persona.permissions;
+  }
+  if (persona.roles !== void 0) claims.roles = persona.roles;
+  return claims;
+}
+function createPersonaClient(ctx) {
+  if (ctx.mode !== "simulated") {
+    throw new Error(
+      'createPersonaClient: only mode "simulated" is supported; request signing is mandatory. Send requests as a signed persona.'
+    );
+  }
+  function resolve(name) {
+    const persona = ctx.personas.get(name);
+    if (!persona) {
+      throw new Error(
+        `unknown persona "${name}" (known: ${[...ctx.personas.keys()].join(", ")})`
+      );
+    }
+    return persona;
+  }
+  async function buildHeaders(persona, spec) {
+    const method = normalizeMethod(spec.method);
+    const request = {
+      method,
+      path: spec.path ?? "/",
+      query: spec.query ?? "",
+      body: spec.body ?? null,
+      streamingExempt: spec.streamingExempt ?? false,
+      environmentId: persona.environmentId ?? null,
+      businessId: ctx.businessId,
+      backendId: ctx.backendId,
+      routeId: spec.routeId ?? "",
+      signer: ctx.keys
+    };
+    if (!persona.anonymous) {
+      request.contextToken = encodeContextToken(
+        buildContextClaim(persona, ctx.businessId)
+      );
+    }
+    if (spec.requestId) request.requestId = spec.requestId;
+    if (spec.timestamp !== void 0) request.timestamp = spec.timestamp;
+    const signed = await makeSignedRequest(request);
+    return { ...signed.headers };
+  }
+  function asPersona(name) {
+    const persona = resolve(name);
+    return {
+      persona: name,
+      headers: (spec = {}) => buildHeaders(persona, spec),
+      async fetch(url2, init = {}) {
+        const parsed = new URL(url2);
+        const method = normalizeMethod(init.method);
+        const headers = await buildHeaders(persona, {
+          method,
+          path: parsed.pathname,
+          query: parsed.search.replace(/^\?/, ""),
+          body: normalizeBody(init.body)
+        });
+        const doFetch = ctx.fetchImpl ?? globalThis.fetch;
+        return doFetch(url2, {
+          ...init,
+          method,
+          headers: mergeHeaders(init.headers, headers)
+        });
+      },
+      async inject(req, spec = {}) {
+        const rawUrl = spec.path ?? req.url ?? req.path ?? "/";
+        const qIndex = rawUrl.indexOf("?");
+        let path = rawUrl;
+        let urlQuery = "";
+        if (qIndex !== -1) {
+          path = rawUrl.slice(0, qIndex);
+          urlQuery = rawUrl.slice(qIndex + 1);
+        }
+        const request = {
+          method: normalizeMethod(spec.method ?? req.method),
+          path,
+          query: spec.query ?? urlQuery,
+          body: spec.body ?? null
+        };
+        if (spec.streamingExempt !== void 0) {
+          request.streamingExempt = spec.streamingExempt;
+        }
+        if (spec.routeId) request.routeId = spec.routeId;
+        const headers = await buildHeaders(persona, request);
+        for (const [field, value] of Object.entries(headers)) {
+          req.set(field, value);
+        }
+        return req;
+      }
+    };
+  }
+  return { asPersona, personas: ctx.personas };
+}
+function buildPersonaMap(overrides) {
+  const map2 = /* @__PURE__ */ new Map();
+  for (const [name, def] of Object.entries(DEFAULT_PERSONAS)) {
+    map2.set(name, def);
+  }
+  if (Array.isArray(overrides)) {
+    for (const def of overrides) map2.set(def.name, def);
+  } else if (overrides) {
+    for (const [name, def] of Object.entries(overrides)) {
+      map2.set(name, { ...def, name });
+    }
+  }
+  return map2;
+}
+var CONTEXT_HEADER_NAME = CONTEXT_HEADER;
+var SIGNED_HEADER_NAMES = RUNTIME_HEADER_NAMES;
 
 // src/core/errors.ts
 var FartherShoreError = class extends Error {
@@ -23705,6 +23887,14 @@ function isServedRouteKey(value) {
   return SERVED_ROUTE_KEY_ENDPOINT.test(value) || SERVED_ROUTE_KEY_ACTION_ID.test(value);
 }
 var servedRouteKeySchema = stableCommerceKeySchema.refine(isServedRouteKey, 'served route key must be "<METHOD> <path>" (gateway route id) or an explicit action id');
+var BACKGROUND_USAGE_KEY_PREFIX = "background.";
+var backgroundUsageKeySchema = external_exports.string().regex(/^[a-z0-9][a-z0-9_-]{0,63}$/);
+function isBackgroundUsageRouteKey(routeKey) {
+  return routeKey.startsWith(BACKGROUND_USAGE_KEY_PREFIX);
+}
+function backgroundUsageKeyOf(routeKey) {
+  return routeKey.slice(BACKGROUND_USAGE_KEY_PREFIX.length);
+}
 var sha256HashSchema = external_exports.string().regex(/^sha256_[0-9a-f]{64}$/);
 var compiledPlanSetIdSchema = external_exports.string().regex(/^cps_sha256_[0-9a-f]{64}$/);
 var commercialReleaseVersionIdSchema = external_exports.string().regex(/^crv_sha256_[0-9a-f]{64}$/);
@@ -24247,6 +24437,7 @@ var edgeSubscriptionStateSchema = external_exports.object({
   gracePeriodEndsAt: external_exports.string().optional(),
   trialEndsAt: external_exports.string().optional(),
   trialAllowanceExhaustedUntil: external_exports.string().optional(),
+  spendLimitReachedUntil: external_exports.string().optional(),
   scheduledTransition: external_exports.object({
     kind: external_exports.string(),
     timing: external_exports.string(),
@@ -25548,16 +25739,9 @@ function assertPortalUsageLimitQuantityValueKind(value, ctx) {
     });
   }
 }
-function assertPortalSpendLimitActorBlock(value, ctx) {
+function assertPortalSpendLimitBlocks(value, ctx) {
   if (value.quantity !== "spend")
     return;
-  if (value.scope === "ORG") {
-    ctx.addIssue({
-      code: "custom",
-      path: ["scope"],
-      message: "spend limits apply to one member or service account"
-    });
-  }
   if (value.mode !== "BLOCK") {
     ctx.addIssue({
       code: "custom",
@@ -25646,7 +25830,7 @@ var portalServiceAccountUsageLimitRequestSchema = external_exports.union([
   })
 ]).superRefine((body, ctx) => {
   assertPortalUsageLimitQuantityValueKind(body, ctx);
-  assertPortalSpendLimitActorBlock(body, ctx);
+  assertPortalSpendLimitBlocks(body, ctx);
   assertPortalUsageLimitNotifyModePairing(body, ctx);
 });
 var portalUsageLimitCreateRequestSchema = external_exports.union([
@@ -25711,7 +25895,7 @@ var portalUsageLimitCreateRequestSchema = external_exports.union([
     ...portalUsageLimitNotifyCreateModeShape
   })
 ]).superRefine((body, ctx) => {
-  assertPortalSpendLimitActorBlock(body, ctx);
+  assertPortalSpendLimitBlocks(body, ctx);
   assertPortalUsageLimitQuantityValueKind(body, ctx);
   assertPortalUsageLimitNotifyModePairing(body, ctx);
 });
@@ -25948,11 +26132,11 @@ function isAdjacentTransposition(a, b) {
   return differing.length === 2 && differing[1] === differing[0] + 1 && a[differing[0]] === b[differing[1]] && a[differing[1]] === b[differing[0]];
 }
 function currencyCodeCorrection(code) {
-  const text = typeof code === "string" ? code.toLowerCase() : "";
+  const text2 = typeof code === "string" ? code.toLowerCase() : "";
   const listed = Object.keys(ISO_4217_MINOR_UNITS);
-  const near = text.length === 3 ? [
-    ...listed.filter((candidate) => isAdjacentTransposition(candidate, text)),
-    ...listed.filter((candidate) => [...candidate].filter((letter, i) => letter !== text[i]).length === 1)
+  const near = text2.length === 3 ? [
+    ...listed.filter((candidate) => isAdjacentTransposition(candidate, text2)),
+    ...listed.filter((candidate) => [...candidate].filter((letter, i) => letter !== text2[i]).length === 1)
   ] : [];
   return near.length > 0 ? `Use an ISO 4217 currency code; did you mean ${near.slice(0, 5).map((candidate) => `"${candidate}"`).join(" or ")}?` : 'Use a three-letter ISO 4217 currency code, for example "usd", "eur" or "jpy".';
 }
@@ -26629,6 +26813,7 @@ var catalogItemSchema = external_exports.object({
   model: catalogComponentSchema,
   modality: catalogComponentSchema.optional()
 }).strict();
+var CATALOG_ITEM_DIMENSIONS = catalogItemSchema.keyof().options;
 var catalogItemStringSchema = external_exports.string().superRefine((value, ctx) => {
   const components = value.split("/");
   if (components.length !== 2 || components.some((component) => !catalogComponentSchema.safeParse(component).success)) {
@@ -26785,6 +26970,10 @@ function catalogEntriesOverlapAtSameSpecificity(left, right) {
   }
   return whereConditionsOverlap(left.where, right.where);
 }
+var UNNAMED_CATALOG_ITEM = Object.freeze({
+  provider: "farthershore",
+  model: "gateway"
+});
 function validatePricingCatalog(catalog, ctx, path = ["catalog"]) {
   const keys2 = catalog.map((entry) => entry.key);
   if (new Set(keys2).size !== keys2.length) {
@@ -27661,6 +27850,8 @@ var usageLimitBase = {
   quantityDisplayKey: external_exports.string(),
   /** Human label for `quantity`. */
   quantityLabel: external_exports.string(),
+  /** Present when the limit is on the newest reading, not on the period's sum. */
+  aggregation: external_exports.literal("LATEST").optional(),
   mode: external_exports.enum(["BLOCK", "NOTIFY"]),
   period: external_exports.literal("BILLING_PERIOD"),
   /** Present only for a NOTIFY limit: the fraction (0.01–1) that notifies. */
@@ -28069,6 +28260,8 @@ var SERVICE_JWT_SCOPE = {
   usageMeterHandoff: "usage-meter:handoff",
   usageMeterSnapshot: "usage-meter:snapshot",
   usageMeterCancel: "usage-meter:cancel",
+  /** Core -> gateway count of a post-stream report in the customer's usage limits. */
+  usageMeterCount: "usage-meter:count",
   usageMeterReset: "usage-meter:reset",
   usageMeterStateRead: "usage-meter:state:read",
   /** P-FAR-99 — Core -> gateway UnitBalance publish (granted/revoked totals). */
@@ -28100,6 +28293,12 @@ var SERVICE_JWT_SCOPE = {
   // the real external visitor. Deliberately grants NOTHING else — no data
   // access, no authz, no identity.
   proxyTrust: "proxy:trust",
+  /**
+   * A Core API replica outside the database writer's region hands one request
+   * to a Core worker beside it. Grants no data access: the worker authenticates
+   * the caller's own credentials again.
+   */
+  coreRelay: "core:relay",
   // The fs-admin console's service identity on core's /internal surfaces —
   // the JWT successor to the x-admin-service-secret shared secret. Matches
   // the "internal:admin" scope string internal-service.ts's AUTH_POLICY
@@ -28598,6 +28797,7 @@ var gatewayUsageEventSchema = external_exports.object({
   customerBillableReason: external_exports.enum(CUSTOMER_BILLABILITY_REASONS).optional(),
   platformBillableReason: external_exports.enum(PLATFORM_BILLABILITY_REASONS).optional(),
   postStreamPending: external_exports.boolean().optional(),
+  countedTowardLimits: ownKeyRecord(external_exports.number()).optional(),
   measureContext: ownKeyRecord(external_exports.unknown()).optional(),
   unitsConsumed: ownKeyRecord(external_exports.string()).optional(),
   measurementsVersion: external_exports.number().int().positive().optional(),
@@ -31364,21 +31564,21 @@ function validateLimitMeterReachability(spec, ctx) {
       const ack = limit && typeof limit === "object" ? limit.acknowledgeUnreachable === true : false;
       if (ack)
         return;
-      const meterKey = extractLimitMeterKey(limit);
-      if (!meterKey)
+      const meterKey3 = extractLimitMeterKey(limit);
+      if (!meterKey3)
         return;
-      if (reachable.has(meterKey))
+      if (reachable.has(meterKey3))
         return;
-      if (usageMeters.has(meterKey))
+      if (usageMeters.has(meterKey3))
         return;
-      if (postpaidMeters.has(meterKey))
+      if (postpaidMeters.has(meterKey3))
         return;
-      if (SPECIAL_REACHABLE_DIMENSIONS.has(meterKey))
+      if (SPECIAL_REACHABLE_DIMENSIONS.has(meterKey3))
         return;
       ctx.addIssue({
         code: "custom",
         path: ["plans", planIdx, "limits", limitIdx, "meter"],
-        message: `Plan "${plan.key}" limits meter "${meterKey}" but no directly granted route emits this meter, and the meter is not declared under usage.meters either. Either add a matching routeGrants entry for a route that emits "${meterKey}", declare the meter under metering.meters[] or usage.meters, or set acknowledgeUnreachable: true if the limit is intentional (e.g. soft budget).`
+        message: `Plan "${plan.key}" limits meter "${meterKey3}" but no directly granted route emits this meter, and the meter is not declared under usage.meters either. Either add a matching routeGrants entry for a route that emits "${meterKey3}", declare the meter under metering.meters[] or usage.meters, or set acknowledgeUnreachable: true if the limit is intentional (e.g. soft budget).`
       });
     });
   });
@@ -31978,9 +32178,44 @@ function validateCommercePlanAgreement(ir, ctx) {
     }
   }
 }
+function validateBackgroundUsage(commerce, ctx) {
+  const refuse2 = (key2, message) => ctx.addIssue({
+    code: "custom",
+    path: ["commerce", "routes"],
+    message: `background usage "${backgroundUsageKeyOf(key2)}" ${message}`
+  });
+  const sources = commerce.routes?.filter(({ key: key2 }) => isBackgroundUsageRouteKey(key2));
+  const declared = new Set(sources?.map(({ key: key2 }) => key2));
+  for (const { routeKeys } of commerce.meterRouteBindings)
+    for (const key2 of routeKeys)
+      if (isBackgroundUsageRouteKey(key2) && !declared.has(key2))
+        refuse2(key2, "is bound to a meter and not declared");
+  for (const { key: key2, offeringKey } of sources ?? []) {
+    if (!backgroundUsageKeySchema.safeParse(backgroundUsageKeyOf(key2)).success)
+      refuse2(key2, 'must be named in lowercase letters, digits, "_" or "-", start with a letter or digit, and have at most 64 characters');
+    const offering = commerce.offerings.find((candidate) => candidate.key === offeringKey);
+    if (!offering)
+      continue;
+    const { meterKey: meterKey3, work } = offering;
+    if (work.cost?.mode === "declared")
+      refuse2(key2, `has an offering with a fixed cost per call, and there is no call: "${offeringKey}" needs a reported cost or a meter`);
+    if (work.cost === void 0 && meterKey3 === void 0)
+      refuse2(key2, `has nothing to report: "${offeringKey}" needs a reported cost or a meter`);
+    if (meterKey3 === "requests")
+      refuse2(key2, "is on the meter that counts requests, and it is not a request: give its offering a meter of its own");
+    const bound = commerce.meterRouteBindings.filter(({ routeKeys }) => routeKeys.includes(key2)).map((binding) => [binding.offeringKey, ...binding.reports]);
+    const expected = [];
+    if (meterKey3 !== void 0)
+      expected.push([offeringKey, meterKey3]);
+    if (JSON.stringify(bound) !== JSON.stringify(expected))
+      refuse2(key2, `must be bound to the meter of its offering "${offeringKey}", and to nothing else`);
+  }
+}
 function validateCommerceRouteBindings(ir, routesById, ctx) {
   for (const [bindingIndex, binding] of (ir.commerce?.meterRouteBindings ?? []).entries()) {
     for (const [routeKeyIndex, routeKey] of binding.routeKeys.entries()) {
+      if (isBackgroundUsageRouteKey(routeKey))
+        continue;
       const route = routesById.get(routeKey);
       if (!route) {
         referenceIssue(ctx, MANIFEST_IR_KIND_CODES.COMMERCE_ROUTE_BINDING_UNKNOWN_ROUTE, [
@@ -31992,7 +32227,7 @@ function validateCommerceRouteBindings(ir, routesById, ctx) {
         ], `meterRoutes "${binding.key}" binds served route key "${routeKey}", which no declared route operation compiles to`);
         continue;
       }
-      const missing = binding.reports.filter((meterKey) => !route.reports.has(meterKey));
+      const missing = binding.reports.filter((meterKey3) => !route.reports.has(meterKey3));
       if (missing.length > 0) {
         referenceIssue(ctx, MANIFEST_IR_KIND_CODES.COMMERCE_ROUTE_BINDING_NOT_REPORTED, ["commerce", "meterRouteBindings", bindingIndex, "reports"], `meterRoutes "${binding.key}" binds "${routeKey}" but that operation does not report ${missing.map((k) => `"${k}"`).join(", ")}`);
       }
@@ -32219,8 +32454,17 @@ var manifestIrSchema = external_exports.object({
       });
     }
   }
+  for (const routeId of routesById.keys())
+    if (isBackgroundUsageRouteKey(routeId))
+      ctx.addIssue({
+        code: "custom",
+        path: ["routes"],
+        message: `route action "${routeId}" starts with "background.", which is reserved for fs.backgroundUsage; rename the action`
+      });
   validateCommercePlanAgreement(ir, ctx);
   validateCommerceRouteBindings(ir, routesById, ctx);
+  if (ir.commerce)
+    validateBackgroundUsage(ir.commerce, ctx);
   for (const [planIndex, plan] of ir.business.plans.entries()) {
     for (const [grantIndex, grant] of (plan.routeGrants ?? []).entries()) {
       if (!routesById.has(grant)) {
@@ -38164,6 +38408,59 @@ var frontendActivationNotificationsWakeupResponseSchema = external_exports.objec
   accepted: external_exports.literal(true),
   draining: external_exports.boolean()
 }).strict();
+var buildReadRecordSchema = external_exports.strictObject({
+  id: external_exports.string(),
+  kind: external_exports.string(),
+  status: external_exports.string(),
+  orgId: external_exports.string().nullable(),
+  businessId: external_exports.string().nullable(),
+  environmentId: external_exports.string().nullable(),
+  repo: external_exports.string().nullable(),
+  ref: external_exports.string().nullable(),
+  buildCmd: external_exports.string().nullable(),
+  machineId: external_exports.string().nullable(),
+  jobId: external_exports.string().nullable(),
+  error: external_exports.string().nullable(),
+  startedAt: external_exports.iso.datetime().nullable(),
+  finishedAt: external_exports.iso.datetime().nullable(),
+  manifestHash: external_exports.string().nullable(),
+  createdAt: external_exports.iso.datetime(),
+  updatedAt: external_exports.iso.datetime(),
+  diagnosticsJson: external_exports.unknown().optional()
+});
+var buildHistoryRequestSchema = external_exports.strictObject({
+  protocolVersion: external_exports.literal(1),
+  status: external_exports.string().optional(),
+  businessId: external_exports.string().min(1).optional(),
+  orgId: external_exports.string().min(1).optional(),
+  repo: external_exports.string().optional(),
+  ref: external_exports.string().optional(),
+  kind: external_exports.string().optional(),
+  // Omit for all environments, null for production.
+  environmentId: external_exports.string().nullable().optional(),
+  limit: external_exports.number().int().optional(),
+  withDiagnostics: external_exports.boolean().optional()
+});
+var buildDetailRequestSchema = external_exports.strictObject({
+  protocolVersion: external_exports.literal(1),
+  id: external_exports.string().min(1)
+});
+var buildLatestRequestSchema = external_exports.strictObject({
+  protocolVersion: external_exports.literal(1),
+  limit: external_exports.number().int()
+});
+var buildHistoryResponseSchema = external_exports.strictObject({
+  protocolVersion: external_exports.literal(1),
+  builds: external_exports.array(buildReadRecordSchema).max(200)
+});
+var buildDetailResponseSchema = external_exports.strictObject({
+  protocolVersion: external_exports.literal(1),
+  build: buildReadRecordSchema.nullable()
+});
+var buildLatestResponseSchema = external_exports.strictObject({
+  protocolVersion: external_exports.literal(1),
+  builds: external_exports.array(buildReadRecordSchema).max(1e3)
+});
 
 // ../contracts/dist/commerce/money.js
 init_zod();
@@ -39471,6 +39768,135 @@ var tunnelEntitlementSchema = external_exports.object({
   businessScoped: external_exports.boolean()
 }).strict();
 
+// ../contracts/dist/background-usage-report.js
+init_zod();
+
+// ../contracts/dist/post-stream-report-envelope.js
+init_zod();
+var POST_STREAM_REPORT_ENVELOPE_VERSION = 1;
+var POST_STREAM_REPORT_METER_MAX = 1e9;
+var identifier2 = external_exports.string().trim().min(1).max(200);
+var meterKey = external_exports.string().min(1).max(120);
+var quantity = external_exports.number().finite().min(0).max(POST_STREAM_REPORT_METER_MAX);
+var hex64 = external_exports.string().regex(/^[0-9a-f]{64}$/);
+var postStreamReportUnitSchema = external_exports.object({
+  accountId: identifier2,
+  unitKey: external_exports.string().trim().min(1).max(300),
+  transactionId: identifier2,
+  /** What the edge did to the unit balance: the same outcome it applies
+   * for the same report in-band. */
+  outcome: unitBalanceConsumeRequestV1Schema.shape.outcome
+}).strict();
+var postStreamReportMeasurementSchema = external_exports.object({
+  meter: meterKey,
+  values: ownKeyRecord(quantity, meterKey),
+  dims: external_exports.record(external_exports.string().min(1).max(120), external_exports.string().max(128)).optional()
+}).strict();
+var postStreamReportPayloadSchema = external_exports.object({
+  /** The served receipt this report completes: its identity in logs and
+   * quarantine. Core binds by `requestId`. */
+  eventId: identifier2,
+  businessId: identifier2,
+  environmentId: identifier2.nullable(),
+  subscriptionId: identifier2,
+  /** The served request's id, as signed to the backend. */
+  requestId: identifier2,
+  /** The backend's one-time value, inside its signed body. */
+  nonce: identifier2,
+  issuedAt: external_exports.string().min(1).optional(),
+  /** When the gateway accepted the report (epoch ms). */
+  receivedAt: external_exports.number().int().nonnegative(),
+  /** SHA-256 (hex) of the backend's exact report bytes. */
+  payloadHash: hex64,
+  /** The secret key's route scope, enforced again when Core binds. */
+  allowedRoutes: external_exports.array(external_exports.string().min(1).max(300)).max(500),
+  /** The secret key's meter scope (empty: every meter), enforced again
+   * when Core holds the report. */
+  allowedMeters: external_exports.array(meterKey).max(500),
+  meters: ownKeyRecord(quantity, meterKey),
+  unitsConsumed: unitsConsumedSchema.optional(),
+  measurementsVersion: external_exports.literal(1).optional(),
+  measurements: external_exports.array(postStreamReportMeasurementSchema).min(1).max(50).optional(),
+  measureContext: external_exports.record(external_exports.string(), external_exports.unknown()).optional(),
+  unit: postStreamReportUnitSchema.optional()
+}).strict().refine((payload) => Object.keys(payload.meters).length > 0 || Object.keys(payload.unitsConsumed ?? {}).length > 0, {
+  message: "a post-stream report carries at least one meter or one usage-unit amount",
+  path: ["meters"]
+});
+var LATE_USAGE_COUNT_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1e3;
+var lateUsageCountRequestV1Schema = external_exports.object({
+  v: external_exports.literal(1),
+  businessId: identifier2,
+  environmentId: identifier2.nullable(),
+  /** The name the request was served under. */
+  slug: identifier2,
+  subscriberId: identifier2,
+  subscriptionId: identifier2,
+  requestId: identifier2,
+  /** When Core booked it (epoch ms). Every try sends the same. */
+  bookedAtMs: external_exports.number().int().nonnegative(),
+  meters: ownKeyRecord(external_exports.number().finite().min(0), meterKey),
+  /** What the limits already held when the request ended. */
+  countedTowardLimits: ownKeyRecord(external_exports.number().finite().min(0), meterKey)
+}).strict();
+var lateUsageCountResultV1Schema = external_exports.object({ v: external_exports.literal(1) });
+var signedPostStreamReportEnvelopeV1Schema = external_exports.object({
+  reportEnvelopeVersion: external_exports.literal(POST_STREAM_REPORT_ENVELOPE_VERSION),
+  algorithm: external_exports.literal("Ed25519"),
+  signingKeyId: external_exports.string().trim().min(1),
+  payload: postStreamReportPayloadSchema,
+  signature: external_exports.string().min(1)
+}).strict();
+
+// ../contracts/dist/background-usage-report.js
+var BACKGROUND_USAGE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1e3;
+var BACKGROUND_USAGE_MAX_SKEW_MS = 5 * 60 * 1e3;
+function backgroundUsageTimeRefusal(occurredAt, now) {
+  const at2 = Date.parse(occurredAt);
+  if (now - at2 > BACKGROUND_USAGE_MAX_AGE_MS)
+    return "expired";
+  if (at2 - now > BACKGROUND_USAGE_MAX_SKEW_MS)
+    return "future";
+  return void 0;
+}
+var text = external_exports.string().refine((value) => !value.includes("\0") && !new RegExp("\\p{Cs}", "u").test(value));
+var identifier3 = text.pipe(external_exports.string().max(200).regex(/\S/));
+var meterKey2 = external_exports.string().min(1).max(120);
+var MAX_DIMENSIONS = 20;
+var quantity2 = external_exports.number().int().min(0).max(POST_STREAM_REPORT_METER_MAX);
+var backgroundUsageReportSchema = external_exports.object({
+  /** The key given to `fs.backgroundUsage(key)`. */
+  source: backgroundUsageKeySchema,
+  /** The customer, as the verified request context names them. */
+  subscriberId: identifier3.refine((id2) => !id2.includes("/")),
+  /** The builder's id for this usage: the same id never counts twice. */
+  eventId: identifier3,
+  /** When the usage happened. */
+  occurredAt: external_exports.iso.datetime({ offset: true }).max(40),
+  /** For a source whose usage is drawn from a balance: the amount, in the business's unit. */
+  unitsConsumed: unitsConsumedSchema.optional(),
+  /** For a source whose offering has a meter: what it measured, as `report()` takes it. */
+  measurement: external_exports.object({
+    meter: meterKey2,
+    values: ownKeyRecord(quantity2, meterKey2).refine((values) => Object.keys(values).length > 0, "a measurement carries at least one value"),
+    dims: ownKeyRecord(text.pipe(external_exports.string().max(128)), text.pipe(external_exports.string().min(1).max(120))).refine((dims) => Object.keys(dims).length <= MAX_DIMENSIONS).optional()
+  }).strict().optional()
+}).strict().refine((report) => report.measurement !== void 0 || Object.keys(report.unitsConsumed ?? {}).length > 0, {
+  message: "a background usage report carries an amount",
+  path: ["unitsConsumed"]
+});
+var BACKGROUND_USAGE_STOP_REASONS = [
+  "balance_exhausted",
+  "limit_reached",
+  "customer_inactive"
+];
+var backgroundUsageReplySchema = external_exports.object({
+  accepted: external_exports.literal(true),
+  stop: external_exports.boolean(),
+  stopReason: external_exports.enum(BACKGROUND_USAGE_STOP_REASONS).optional(),
+  balance: external_exports.object({ unit: external_exports.string(), remaining: external_exports.string() }).optional()
+});
+
 // src/core/units-consumed.ts
 var MAX_UNITS_CONSUMED_ENTRIES2 = 16;
 var SCALE = 9;
@@ -39577,6 +40003,7 @@ function createDevGateway(options) {
   const businessId = options.businessId ?? "biz_dev";
   const backendId = options.backendId ?? "be_dev";
   const reportUsageEvents = [];
+  const backgroundUsageEvents = [];
   const meteringCredential = options.keys.secretKey;
   const productEventsBatches = [];
   const productEvents = [];
@@ -39678,9 +40105,27 @@ function createDevGateway(options) {
     },
     refreshAfterSeconds: 3600
   };
+  const takeBackgroundUsage = async (event, rawBody, headers) => {
+    const expected = await signPayload(rawBody, meteringCredential);
+    if (headers.get(METERING_SIGNATURE_HEADER) !== expected)
+      return json2({ error: { code: "signature_invalid" } }, 401);
+    if (!backgroundUsageReportSchema.safeParse(event).success)
+      return json2({ error: { code: "report_invalid" } }, 422);
+    const refused = backgroundUsageTimeRefusal(event.occurredAt, Date.now());
+    if (refused === "expired")
+      return json2({ error: { code: "report_expired" } }, 422);
+    if (refused === "future")
+      return json2({ error: { code: "report_invalid" } }, 422);
+    if (!backgroundUsageEvents.some((seen) => sameUsage(seen, event))) {
+      backgroundUsageEvents.push(event);
+      options.onBackgroundUsage?.(event);
+    }
+    const reply = options.backgroundUsageReply?.(event);
+    return json2({ accepted: true, stop: false, ...reply });
+  };
   const fetchImpl = async (input2, init) => {
-    const url2 = requestUrl(input2);
-    if (new URL(url2).pathname === PRODUCT_EVENTS_HTTP.path) {
+    const { pathname } = new URL(requestUrl(input2));
+    if (pathname === PRODUCT_EVENTS_HTTP.path) {
       const request = new Request(input2, init);
       if (request.method !== PRODUCT_EVENTS_HTTP.method)
         return json2({ error: ProductEventErrorCode.INVALID_BATCH }, 405);
@@ -39708,11 +40153,14 @@ function createDevGateway(options) {
         return json2({ error: ProductEventErrorCode.INVALID_BATCH }, 400);
       }
     }
-    if (url2.includes(RUNTIME_PATHS.bootstrap)) {
+    if (pathname.endsWith(RUNTIME_PATHS.bootstrap)) {
       return json2(bootstrap);
     }
-    if (url2.includes(RUNTIME_PATHS.meteringEvents)) {
+    const takesBackgroundUsage = pathname === USAGE_REPORTS_PATH;
+    if (takesBackgroundUsage || pathname.endsWith(RUNTIME_PATHS.meteringEvents)) {
       const request = new Request(input2, init);
+      if (takesBackgroundUsage && request.method !== "POST")
+        return json2({ error: { code: ErrorCode.METHOD_NOT_ALLOWED } }, 405);
       const authorization = request.headers.get(
         HTTP_HEADER_NAMES.authorization
       );
@@ -39727,9 +40175,12 @@ function createDevGateway(options) {
       if (supplied.length !== issued.length || !timingSafeEqual(supplied, issued))
         return json2({ error: { code: RUNTIME_ERROR_CODES.invalidToken } }, 401);
       const rawBody = Buffer.from(await request.arrayBuffer());
-      const event = readJsonBody(
-        rawBody.toString("utf8")
-      );
+      const event = readJsonBody(rawBody.toString("utf8"));
+      if (objectRecord(event) && "source" in event) {
+        if (!takesBackgroundUsage)
+          return json2({ error: { code: "invalid_metering_event" } }, 400);
+        return takeBackgroundUsage(event, rawBody, request.headers);
+      }
       if (!event || !validPostStreamUsage(event)) {
         return json2({ error: { code: "invalid_metering_event" } }, 400);
       }
@@ -39746,7 +40197,7 @@ function createDevGateway(options) {
       options.onReportUsage?.(event);
       return json2({ ok: true });
     }
-    if (url2.includes(RUNTIME_PATHS.health) || url2.includes(RUNTIME_PATHS.drift)) {
+    if (pathname.endsWith(RUNTIME_PATHS.health) || pathname.endsWith(RUNTIME_PATHS.drift)) {
       return json2({ ok: true });
     }
     return new Response(JSON.stringify({ error: "not_found" }), {
@@ -39758,6 +40209,7 @@ function createDevGateway(options) {
     fetchImpl,
     bootstrap,
     reportUsageEvents,
+    backgroundUsageEvents,
     productEventsBatches,
     productEvents,
     productCosts,
@@ -39765,6 +40217,9 @@ function createDevGateway(options) {
     businessId,
     backendId
   };
+}
+function sameUsage(a, b) {
+  return a.eventId === b.eventId && a.source === b.source && a.subscriberId === b.subscriberId;
 }
 function requestUrl(input2) {
   if (typeof input2 === "string" || input2 instanceof URL) return String(input2);
@@ -39877,179 +40332,6 @@ function validPostStreamUsage(value) {
   ) && optional2(value.signature, (v) => boundedString(v, 1));
 }
 
-// src/testing/personas.ts
-function definePersona(def) {
-  return def;
-}
-var DEFAULT_PERSONAS = {
-  owner: definePersona({
-    name: "owner",
-    permissions: ["*"],
-    roles: ["owner"],
-    subjectKey: "owner"
-  }),
-  admin: definePersona({
-    name: "admin",
-    permissions: ["*"],
-    roles: ["admin"],
-    subjectKey: "admin"
-  }),
-  // A signed-in member with no grants. Its name is the member subject kind.
-  [SubjectKind.MEMBER]: definePersona({
-    name: SubjectKind.MEMBER,
-    permissions: [],
-    roles: [SubjectKind.MEMBER],
-    subjectKey: SubjectKind.MEMBER
-  }),
-  anonymous: definePersona({ name: "anonymous", anonymous: true })
-};
-function normalizeBody(body) {
-  if (body === null || body === void 0) return null;
-  if (typeof body === "string") return new TextEncoder().encode(body);
-  if (body instanceof Uint8Array) return body;
-  if (body instanceof ArrayBuffer) return new Uint8Array(body);
-  return null;
-}
-function normalizeMethod(method) {
-  return (method ?? "GET").toUpperCase();
-}
-function mergeHeaders(initHeaders, signedHeaders) {
-  const headers = new Headers(initHeaders);
-  for (const [name, value] of Object.entries(signedHeaders)) {
-    headers.set(name, value);
-  }
-  return headers;
-}
-function buildContextClaim(persona, businessId) {
-  const memberId = persona.actor?.id ?? `user_${persona.name}`;
-  const claims = {
-    cv: 2,
-    sub: memberId,
-    subjectKind: SubjectKind.MEMBER,
-    org: persona.orgId ?? "org_dev",
-    // Business binding: the signed-context businessId claim MUST equal the
-    // signed request businessId or verifyRequest rejects it as tamper evidence.
-    businessId,
-    compiledPlanId: persona.compiledPlanId ?? "plan_dev",
-    subscriptionId: persona.subscriptionId ?? "sub_dev",
-    subscriberId: persona.subscriberId ?? "subscriber_dev",
-    environmentId: persona.environmentId ?? null,
-    subjectKey: persona.subjectKey ?? persona.name
-  };
-  if (persona.permissions !== void 0) {
-    claims.permissions = persona.permissions;
-  }
-  if (persona.roles !== void 0) claims.roles = persona.roles;
-  return claims;
-}
-function createPersonaClient(ctx) {
-  if (ctx.mode !== "simulated") {
-    throw new Error(
-      'createPersonaClient: only mode "simulated" is supported; request signing is mandatory. Send requests as a signed persona.'
-    );
-  }
-  function resolve(name) {
-    const persona = ctx.personas.get(name);
-    if (!persona) {
-      throw new Error(
-        `unknown persona "${name}" (known: ${[...ctx.personas.keys()].join(", ")})`
-      );
-    }
-    return persona;
-  }
-  async function buildHeaders(persona, spec) {
-    const method = normalizeMethod(spec.method);
-    const request = {
-      method,
-      path: spec.path ?? "/",
-      query: spec.query ?? "",
-      body: spec.body ?? null,
-      streamingExempt: spec.streamingExempt ?? false,
-      environmentId: persona.environmentId ?? null,
-      businessId: ctx.businessId,
-      backendId: ctx.backendId,
-      routeId: spec.routeId ?? "",
-      signer: ctx.keys,
-      // Late usage reports go to the in-process gateway.
-      reportUrl: DEV_METERING_ENDPOINT
-    };
-    if (!persona.anonymous) {
-      request.contextToken = encodeContextToken(
-        buildContextClaim(persona, ctx.businessId)
-      );
-    }
-    if (spec.requestId) request.requestId = spec.requestId;
-    if (spec.timestamp !== void 0) request.timestamp = spec.timestamp;
-    const signed = await makeSignedRequest(request);
-    return { ...signed.headers };
-  }
-  function asPersona(name) {
-    const persona = resolve(name);
-    return {
-      persona: name,
-      headers: (spec = {}) => buildHeaders(persona, spec),
-      async fetch(url2, init = {}) {
-        const parsed = new URL(url2);
-        const method = normalizeMethod(init.method);
-        const headers = await buildHeaders(persona, {
-          method,
-          path: parsed.pathname,
-          query: parsed.search.replace(/^\?/, ""),
-          body: normalizeBody(init.body)
-        });
-        const doFetch = ctx.fetchImpl ?? globalThis.fetch;
-        return doFetch(url2, {
-          ...init,
-          method,
-          headers: mergeHeaders(init.headers, headers)
-        });
-      },
-      async inject(req, spec = {}) {
-        const rawUrl = spec.path ?? req.url ?? req.path ?? "/";
-        const qIndex = rawUrl.indexOf("?");
-        let path = rawUrl;
-        let urlQuery = "";
-        if (qIndex !== -1) {
-          path = rawUrl.slice(0, qIndex);
-          urlQuery = rawUrl.slice(qIndex + 1);
-        }
-        const request = {
-          method: normalizeMethod(spec.method ?? req.method),
-          path,
-          query: spec.query ?? urlQuery,
-          body: spec.body ?? null
-        };
-        if (spec.streamingExempt !== void 0) {
-          request.streamingExempt = spec.streamingExempt;
-        }
-        if (spec.routeId) request.routeId = spec.routeId;
-        const headers = await buildHeaders(persona, request);
-        for (const [field, value] of Object.entries(headers)) {
-          req.set(field, value);
-        }
-        return req;
-      }
-    };
-  }
-  return { asPersona, personas: ctx.personas };
-}
-function buildPersonaMap(overrides) {
-  const map2 = /* @__PURE__ */ new Map();
-  for (const [name, def] of Object.entries(DEFAULT_PERSONAS)) {
-    map2.set(name, def);
-  }
-  if (Array.isArray(overrides)) {
-    for (const def of overrides) map2.set(def.name, def);
-  } else if (overrides) {
-    for (const [name, def] of Object.entries(overrides)) {
-      map2.set(name, { ...def, name });
-    }
-  }
-  return map2;
-}
-var CONTEXT_HEADER_NAME = CONTEXT_HEADER;
-var SIGNED_HEADER_NAMES = RUNTIME_HEADER_NAMES;
-
 // src/testing/devRuntime.ts
 import { appendFileSync, existsSync as existsSync2, mkdirSync as mkdirSync2, readFileSync as readFileSync3 } from "node:fs";
 import { dirname as dirname2 } from "node:path";
@@ -40104,9 +40386,9 @@ async function fetchWithDeadline(fetchImpl, input2, init, operation2, options = 
 async function readBoundedText(response, limit = MAX_RESPONSE_BYTES) {
   const body = response.body;
   if (!body) {
-    const text = await response.text();
-    if (byteLength(text) > limit) throw new ResponseTooLargeError(limit);
-    return text;
+    const text2 = await response.text();
+    if (byteLength(text2) > limit) throw new ResponseTooLargeError(limit);
+    return text2;
   }
   const reader = body.getReader();
   const chunks = [];
@@ -40137,8 +40419,8 @@ async function readBoundedText(response, limit = MAX_RESPONSE_BYTES) {
 async function readBoundedJson(response, limit = MAX_RESPONSE_BYTES) {
   return JSON.parse(await readBoundedText(response, limit));
 }
-function byteLength(text) {
-  return new TextEncoder().encode(text).byteLength;
+function byteLength(text2) {
+  return new TextEncoder().encode(text2).byteLength;
 }
 
 // src/core/trim-trailing-slashes.ts
@@ -40459,11 +40741,11 @@ function envelopeClaims(body) {
 }
 function certificateKidOf(certificate) {
   try {
-    const text = Buffer.from(
+    const text2 = Buffer.from(
       certificate.split(".")[0] ?? "",
       "base64url"
     ).toString("utf8");
-    return /^kid:(.*)$/m.exec(text)?.[1] ?? "";
+    return /^kid:(.*)$/m.exec(text2)?.[1] ?? "";
   } catch {
     return "";
   }
@@ -41400,7 +41682,6 @@ function assertValues(values) {
   if (entries.length === 0) {
     throw invalidKey("report() requires at least one measure in values");
   }
-  const out = {};
   for (const [measure, value] of entries) {
     assertKey(measure, "measure");
     if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
@@ -41409,16 +41690,14 @@ function assertValues(values) {
         `values.${measure} must be a non-negative safe integer`
       );
     }
-    out[measure] = value;
   }
-  return out;
+  return Object.fromEntries(entries);
 }
 function assertDims(dims) {
   if (!dims || typeof dims !== "object" || Array.isArray(dims)) {
     throw invalidKey("report() dims must be an object of dimension selectors");
   }
   const entries = Object.entries(dims).sort(byKey);
-  const out = {};
   for (const [dimension, value] of entries) {
     assertKey(dimension, "dimension");
     if (typeof value !== "string" || !DIMENSION_VALUE_RE.test(value)) {
@@ -41426,9 +41705,8 @@ function assertDims(dims) {
         `dims.${dimension} must be a 1-128 character selector value`
       );
     }
-    out[dimension] = value;
   }
-  return out;
+  return Object.fromEntries(entries);
 }
 function assertKey(value, label) {
   if (typeof value !== "string" || !KEY_RE.test(value)) {
@@ -41885,11 +42163,11 @@ function signatureRefusal(code, query) {
 }
 function certificateKidOf2(certificate) {
   try {
-    const text = Buffer.from(
+    const text2 = Buffer.from(
       certificate.split(".")[0] ?? "",
       "base64url"
     ).toString("utf8");
-    return /^kid:(.*)$/m.exec(text)?.[1] ?? "";
+    return /^kid:(.*)$/m.exec(text2)?.[1] ?? "";
   } catch {
     return "";
   }
@@ -41986,8 +42264,8 @@ async function assertRouteServed(deps, signedRouteId, policyVersion) {
   );
 }
 function warn(deps, message) {
-  const sink = deps.onWarn ?? ((text) => {
-    console.warn(`[farthershore] ${text}`);
+  const sink = deps.onWarn ?? ((text2) => {
+    console.warn(`[farthershore] ${text2}`);
   });
   safeWarn(() => sink(message));
 }
@@ -42268,43 +42546,227 @@ var RouteRefreshLimiter = class {
   }
 };
 
-// src/core/post-stream-usage.ts
-var METER_KEY_RE = /^[a-z0-9_]{1,64}$/;
+// src/core/usage-delivery.ts
 function deliveryErrorMessage(status, code, platformMessage) {
   if (!code) return `metering endpoint returned ${status}`;
   if (!platformMessage) return `metering endpoint returned ${status} ${code}`;
   return `metering endpoint returned ${status} ${code}: ${platformMessage}`;
 }
-var PostStreamDeliveryError = class extends Error {
+var UsageDeliveryError = class extends Error {
   constructor(status, code, platformMessage) {
     super(deliveryErrorMessage(status, code, platformMessage));
     this.status = status;
     this.code = code;
     this.platformMessage = platformMessage;
-    this.name = "PostStreamDeliveryError";
+    this.name = "UsageDeliveryError";
   }
   status;
   code;
   platformMessage;
 };
+async function deliverUsage(url2, event, credential, read, options = {}) {
+  const fetchImpl = options.fetchImpl ?? globalThis.fetch;
+  const wait = options.sleep ?? sleep;
+  const retryDelaysMs = options.retryDelaysMs ?? [100, 250, 500];
+  const maxRetryDelayMs = options.maxRetryDelayMs ?? 1e4;
+  const body = JSON.stringify(event);
+  const signature = await signPayload(body, credential);
+  for (let attempt = 0; ; attempt += 1) {
+    let delayMs = retryDelaysMs[attempt];
+    let response;
+    try {
+      response = await fetchWithDeadline(
+        fetchImpl,
+        url2,
+        {
+          method: "POST",
+          headers: {
+            [HTTP_HEADER_NAMES.authorization]: `${BEARER_PREFIX}${credential}`,
+            [HTTP_HEADER_NAMES.contentType]: JSON_CONTENT_TYPE,
+            [HTTP_HEADER_NAMES.accept]: JSON_CONTENT_TYPE,
+            [RUNTIME_RESPONSE_METERING_CONTRACT.headers.signature]: signature
+          },
+          body
+        },
+        "postStreamUsage"
+      );
+      if (response.ok) return await read(response);
+    } catch (cause) {
+      if (delayMs === void 0) throw cause;
+      await wait(delayMs);
+      continue;
+    }
+    const platformError = await readPlatformError(response);
+    if (delayMs === void 0 || !isRetryableStatus(response.status)) {
+      throw new UsageDeliveryError(
+        response.status,
+        platformError.code,
+        // public-vocabulary-allow(*.message): the platform's public answer to this builder's own report.
+        platformError.message
+      );
+    }
+    const asked = retryAfterMs(response.headers);
+    if (asked !== null) delayMs = Math.min(asked, maxRetryDelayMs);
+    await wait(delayMs);
+  }
+}
+function deliveryFailure(error62) {
+  let reason = String(error62);
+  if (error62 instanceof Error) reason = error62.message;
+  const failure2 = { ok: false, reason };
+  if (error62 instanceof UsageDeliveryError) {
+    failure2.status = error62.status;
+    if (error62.code) failure2.code = error62.code;
+    if (error62.platformMessage) failure2.message = error62.platformMessage;
+  }
+  return failure2;
+}
+async function readPlatformError(response) {
+  try {
+    const body = await readBoundedJson(response);
+    const platformError = {};
+    if (typeof body.error?.code === "string") {
+      platformError.code = body.error.code;
+    }
+    if (typeof body.error?.message === "string") {
+      platformError.message = body.error.message;
+    }
+    return platformError;
+  } catch {
+    return {};
+  }
+}
+function isRetryableStatus(status) {
+  return status === 429 || status >= 500 && status <= 599;
+}
+function retryAfterMs(headers) {
+  const raw = headers.get(HTTP_HEADER_NAMES.retryAfter);
+  if (!raw) return null;
+  const seconds = Number(raw);
+  if (Number.isFinite(seconds) && seconds >= 0) return seconds * 1e3;
+  const dateMs = Date.parse(raw);
+  if (!Number.isFinite(dateMs)) return null;
+  return Math.max(0, dateMs - Date.now());
+}
+function sleep(delayMs) {
+  return new Promise((resolve) => setTimeout(resolve, delayMs));
+}
+
+// src/core/background-usage.ts
+var LOOPBACK_HOSTS = /* @__PURE__ */ new Set(["localhost", "127.0.0.1", "[::1]"]);
+var MAX_MEASURED_VALUE = 1e9;
+var MAX_DIMENSIONS2 = 20;
+async function reportBackgroundUsage(input2, secretKey, options) {
+  const event = backgroundUsageEvent(input2);
+  const url2 = reportAddress(input2.reportUrl);
+  try {
+    return await deliverUsage(url2, event, secretKey, readResult, options);
+  } catch (error62) {
+    return deliveryFailure(error62);
+  }
+}
+function backgroundUsageEvent(input2) {
+  const event = {
+    source: required2(input2.source, "source"),
+    subscriberId: required2(input2.subscriberId, "subscriberId"),
+    eventId: required2(input2.eventId, "eventId"),
+    occurredAt: instant(input2.occurredAt)
+  };
+  if (input2.unitsConsumed !== void 0) {
+    event.unitsConsumed = validateUnitsConsumed(input2.unitsConsumed);
+  }
+  if (!isUnitsOnly(input2)) {
+    event.measurement = withinPlatformLimits(validateMeasurement(input2));
+  }
+  return event;
+}
+function withinPlatformLimits(measurement) {
+  for (const [measure, value] of Object.entries(measurement.values)) {
+    if (value > MAX_MEASURED_VALUE) {
+      throw new MeteringError(
+        ErrorCode.INVALID_METER_VALUE,
+        `values.${measure} must be at most ${MAX_MEASURED_VALUE} in one background usage report`
+      );
+    }
+  }
+  if (Object.keys(measurement.dims ?? {}).length > MAX_DIMENSIONS2) {
+    throw new MeteringError(
+      ErrorCode.INVALID_METER_VALUE,
+      `a background usage report carries at most ${MAX_DIMENSIONS2} dims`
+    );
+  }
+  return measurement;
+}
+async function readResult(accepted) {
+  const reply = await readBoundedJson(accepted);
+  if (reply?.accepted !== true || typeof reply.stop !== "boolean") {
+    throw new Error("the platform's answer to the report was not understood");
+  }
+  const { balance: balance2, stopReason } = reply;
+  const understood = isTextOrAbsent(stopReason) && (isAbsent(balance2) || isText(balance2.unit) && isText(balance2.remaining));
+  if (!understood) {
+    throw new Error("the platform's answer to the report was not understood");
+  }
+  const result = { ok: true, stop: reply.stop };
+  if (stopReason) result.stopReason = stopReason;
+  if (balance2) result.balance = balance2;
+  return result;
+}
+function isAbsent(value) {
+  return value === null || value === void 0;
+}
+function isText(value) {
+  return typeof value === "string";
+}
+function isTextOrAbsent(value) {
+  return isAbsent(value) || isText(value);
+}
+function required2(value, field) {
+  if (typeof value !== "string" || value.trim() === "") {
+    throw invalid2(`reportBackgroundUsage() needs a \`${field}\``);
+  }
+  return value;
+}
+function instant(value) {
+  if (!(value instanceof Date) || Number.isNaN(value.getTime())) {
+    throw invalid2("reportBackgroundUsage() needs `occurredAt` as a valid Date");
+  }
+  return value.toISOString();
+}
+function reportAddress(value) {
+  const address = required2(value, "reportUrl");
+  let url2;
+  try {
+    url2 = new URL(address);
+  } catch {
+    url2 = void 0;
+  }
+  const secure = url2?.protocol === "https:" || url2?.protocol === "http:" && LOOPBACK_HOSTS.has(url2.hostname);
+  if (!secure) {
+    throw invalid2(
+      "`reportUrl` must be the https address from a verified request's `ctx.reportUrl`"
+    );
+  }
+  return address;
+}
+function invalid2(message) {
+  return new FartherShoreError(ErrorCode.INVALID_BACKGROUND_USAGE, message);
+}
+
+// src/core/post-stream-usage.ts
+var METER_KEY_RE = /^[a-z0-9_]{1,64}$/;
 var PostStreamUsageClient = class {
   config;
   endpoint;
-  fetchImpl;
   newNonce;
   logger;
-  sleep;
-  retryDelaysMs;
-  maxRetryDelayMs;
+  delivery;
   constructor(options) {
     this.config = options.config;
     this.endpoint = resolveEndpoint(options.config.endpoint, options.coreUrl);
-    this.fetchImpl = options.fetchImpl ?? globalThis.fetch;
     this.newNonce = options.newNonce ?? (() => crypto.randomUUID());
     this.logger = options.logger ?? ((message) => console.warn(message));
-    this.sleep = options.sleep ?? sleep;
-    this.retryDelaysMs = options.retryDelaysMs ?? [100, 250, 500];
-    this.maxRetryDelayMs = options.maxRetryDelayMs ?? 1e4;
+    this.delivery = options;
   }
   reportUsage(input2) {
     return new Promise((resolve, reject) => {
@@ -42347,69 +42809,17 @@ var PostStreamUsageClient = class {
       if (input2.measurements) {
         event.measurements = this.validateMeasurements(input2.measurements);
       }
-      const body = JSON.stringify(event);
-      const headerSignature = await signPayload(body, this.config.credential);
-      for (let attempt = 0; ; attempt += 1) {
-        let response;
-        try {
-          response = await fetchWithDeadline(
-            this.fetchImpl,
-            input2.reportUrl || this.endpoint,
-            {
-              method: "POST",
-              headers: {
-                [HTTP_HEADER_NAMES.authorization]: `${BEARER_PREFIX}${this.config.credential}`,
-                [HTTP_HEADER_NAMES.contentType]: JSON_CONTENT_TYPE,
-                [HTTP_HEADER_NAMES.accept]: JSON_CONTENT_TYPE,
-                [RUNTIME_RESPONSE_METERING_CONTRACT.headers.signature]: headerSignature
-              },
-              body
-            },
-            "postStreamUsage"
-          );
-        } catch (cause) {
-          const delayMs2 = this.retryDelayForAttempt(
-            this.retryDelaysMs,
-            attempt,
-            null
-          );
-          if (delayMs2 === null) throw cause;
-          await this.sleep(delayMs2);
-          continue;
-        }
-        if (response.ok) return { ok: true };
-        const platformError = await readPlatformError(response);
-        let delayMs = null;
-        if (isRetryableStatus(response.status)) {
-          delayMs = this.retryDelayForAttempt(
-            this.retryDelaysMs,
-            attempt,
-            retryAfterMs(response.headers)
-          );
-        }
-        if (delayMs === null) {
-          throw new PostStreamDeliveryError(
-            response.status,
-            platformError.code,
-            platformError.message
-          );
-        }
-        await this.sleep(delayMs);
-      }
+      await deliverUsage(
+        input2.reportUrl || this.endpoint,
+        event,
+        this.config.credential,
+        // Accepting it is the whole answer.
+        async () => void 0,
+        this.delivery
+      );
+      return { ok: true };
     } catch (error62) {
-      let reason = String(error62);
-      if (error62 instanceof Error) reason = error62.message;
-      if (error62 instanceof PostStreamDeliveryError) {
-        const failure2 = {
-          ok: false,
-          reason,
-          status: error62.status
-        };
-        if (error62.code) failure2.code = error62.code;
-        if (error62.platformMessage) failure2.message = error62.platformMessage;
-        return failure2;
-      }
-      return { ok: false, reason };
+      return deliveryFailure(error62);
     }
   }
   /** Enforce the token's meter scope + per-event bounds on the measurement lane. */
@@ -42431,43 +42841,7 @@ var PostStreamUsageClient = class {
     }
     return measurements;
   }
-  retryDelayForAttempt(schedule, attempt, retryAfterMs2) {
-    const fallback = schedule[attempt];
-    if (fallback === void 0) return null;
-    if (retryAfterMs2 === null) return fallback;
-    return Math.min(retryAfterMs2, this.maxRetryDelayMs);
-  }
 };
-async function readPlatformError(response) {
-  try {
-    const body = await response.json();
-    const platformError = {};
-    if (typeof body.error?.code === "string") {
-      platformError.code = body.error.code;
-    }
-    if (typeof body.error?.message === "string") {
-      platformError.message = body.error.message;
-    }
-    return platformError;
-  } catch {
-    return {};
-  }
-}
-function isRetryableStatus(status) {
-  return status === 429 || status >= 500 && status <= 599;
-}
-function retryAfterMs(headers) {
-  const raw = headers.get(HTTP_HEADER_NAMES.retryAfter);
-  if (!raw) return null;
-  const seconds = Number(raw);
-  if (Number.isFinite(seconds) && seconds >= 0) return seconds * 1e3;
-  const dateMs = Date.parse(raw);
-  if (!Number.isFinite(dateMs)) return null;
-  return Math.max(0, dateMs - Date.now());
-}
-function sleep(delayMs) {
-  return new Promise((resolve) => setTimeout(resolve, delayMs));
-}
 function validateAndSortUsage(usage, label, config2, enforceMeterScope) {
   const entries = Object.entries(usage).sort(([a], [b]) => compareKeys2(a, b));
   for (const [meter, qty] of entries) {
@@ -42605,10 +42979,10 @@ var ShutdownManager = class {
 var REDACTED_SECRET = "***REDACTED***";
 var OVERLONG_LINE_DROPPED_NOTICE = "[redacted: overlong log line dropped]";
 var DEFAULT_MAX_LOG_LINE_BYTES = 64 * 1024;
-function redactSecrets(text, secrets, replacement = REDACTED_SECRET) {
-  if (text.length === 0 || secrets.length === 0)
-    return text;
-  let out = text;
+function redactSecrets(text2, secrets, replacement = REDACTED_SECRET) {
+  if (text2.length === 0 || secrets.length === 0)
+    return text2;
+  let out = text2;
   for (const secret of secrets) {
     if (secret.length === 0)
       continue;
@@ -42649,10 +43023,10 @@ var BoundedLogRedactor = class {
     this.replacement = options.replacement ?? REDACTED_SECRET;
   }
   push(chunk) {
-    const text = this.decodeChunk(chunk, true);
-    if (text.length === 0)
+    const text2 = this.decodeChunk(chunk, true);
+    if (text2.length === 0)
       return;
-    this.consumeText(text);
+    this.consumeText(text2);
   }
   flush() {
     const tail = this.decoder.decode(new Uint8Array(0), { stream: false });
@@ -42674,10 +43048,10 @@ var BoundedLogRedactor = class {
     }
     return "";
   }
-  consumeText(text) {
+  consumeText(text2) {
     let cursor = 0;
-    while (cursor < text.length) {
-      const nl = text.indexOf("\n", cursor);
+    while (cursor < text2.length) {
+      const nl = text2.indexOf("\n", cursor);
       if (this.droppingOverlong) {
         if (nl === -1) {
           return;
@@ -42687,7 +43061,7 @@ var BoundedLogRedactor = class {
         continue;
       }
       if (nl !== -1) {
-        const segment = text.slice(cursor, nl);
+        const segment = text2.slice(cursor, nl);
         const segBytes = Buffer.byteLength(segment, "utf8");
         if (this.bufferBytes + segBytes > this.maxLineBytes) {
           this.buffer = "";
@@ -42702,7 +43076,7 @@ var BoundedLogRedactor = class {
         cursor = nl + 1;
         continue;
       }
-      const remainder = text.slice(cursor);
+      const remainder = text2.slice(cursor);
       const remBytes = Buffer.byteLength(remainder, "utf8");
       if (this.bufferBytes + remBytes > this.maxLineBytes) {
         this.buffer = "";
@@ -43283,8 +43657,8 @@ var ConnectorSupervisor = class {
       this.onError(new Error(redacted));
     }
   }
-  redact(text) {
-    return redactSecrets(text, this.redactedSecrets, REDACTED_SECRET);
+  redact(text2) {
+    return redactSecrets(text2, this.redactedSecrets, REDACTED_SECRET);
   }
   cleanupCredential() {
     const handle = this.activeCredential;
@@ -43440,8 +43814,8 @@ function rejectRemovedInitOptions(options) {
 var DEFAULT_CORE_URL = "https://core.farthershore.com";
 var SDK_VERSION = sdkVersion();
 function sdkVersion() {
-  if ("0.33.1".length > 0) {
-    return "0.33.1";
+  if ("0.34.0".length > 0) {
+    return "0.34.0";
   }
   return "0.0.0-dev";
 }
@@ -43463,6 +43837,8 @@ var FartherShore = class {
   nonceCache;
   replayProtectionDiagnostic;
   shutdownManager = new ShutdownManager();
+  /** Background usage still being sent, retries included: `shutdown()` waits for it. */
+  pendingReports = /* @__PURE__ */ new Set();
   /** Bounds the on-demand bootstrap refreshes an unknown route id can trigger. */
   routeRefreshLimiter = new RouteRefreshLimiter();
   keyId = null;
@@ -43829,6 +44205,68 @@ var FartherShore = class {
     }
   }
   /**
+   * Reports usage that no request caused: a running sandbox, stored data, a
+   * nightly job. The usage is drawn from the customer's balance and counted
+   * against their limits together with their requests, and the answer says
+   * whether their work should stop.
+   *
+   * Declare the source with `fs.backgroundUsage()` in your business first.
+   * Save `ctx.signedContext.subscriberId` and `ctx.reportUrl` from the request
+   * that starts the work, and report at a regular interval while it runs. The
+   * work has already happened, so a report is counted even when nothing is
+   * left, and the work can only stop when a report is answered: report often.
+   *
+   * @param input The source, the customer, your id for the usage, when it
+   *   happened, and the amount.
+   * @returns `{ ok: true, stop }` when the usage was counted, now or by an
+   *   earlier try with the same `eventId`. `{ ok: false, reason }` when that is
+   *   not confirmed. With no `status`, a 429 or a 5xx, report it again later
+   *   with the same `eventId`, which never counts twice. Any other `status` is
+   *   a refusal: the same report is refused again until its cause is fixed.
+   * @throws {FartherShoreError} `invalid_background_usage` when the source,
+   *   customer, id, time or address is missing or malformed.
+   * @throws {MeteringError} When the amount is malformed.
+   *
+   * @example Bill a sandbox for each minute it runs
+   * ```ts
+   * import { initFromEnv } from "@farthershore/backend";
+   *
+   * const fs = initFromEnv();
+   *
+   * type Sandbox = {
+   *   id: string;
+   *   subscriberId: string;
+   *   reportUrl: string;
+   *   stop(): Promise<void>;
+   * };
+   *
+   * export async function billMinute(sandbox: Sandbox, minute: Date): Promise<void> {
+   *   const { id, subscriberId, reportUrl } = sandbox;
+   *   const eventId = `${id}:${minute.toISOString()}`;
+   *   const result = await fs.reportBackgroundUsage({
+   *     subscriberId, reportUrl, eventId, source: "sandbox_compute",
+   *     occurredAt: minute, unitsConsumed: { compute_ms: "60000" },
+   *   });
+   *   if (!result.ok) throw new Error(result.reason);
+   *   if (result.stop) await sandbox.stop();
+   * }
+   * ```
+   */
+  async reportBackgroundUsage(input2) {
+    if (!this.meteringEnabledOverride) {
+      return { ok: false, reason: "metering is not enabled" };
+    }
+    const report = reportBackgroundUsage(input2, this.secretKey, {
+      fetchImpl: this.fetchImpl
+    });
+    this.pendingReports.add(report);
+    try {
+      return await report;
+    } finally {
+      this.pendingReports.delete(report);
+    }
+  }
+  /**
    * How far replay protection actually reaches — `"shared"` (enforced across
    * every replica) or `"single-instance"` (this process only). Deployment
    * diagnostic: log it at boot, or assert on it in a smoke test, so the mode is
@@ -43854,8 +44292,12 @@ var FartherShore = class {
     if (this.tunnel) return this.tunnel.healthString();
     return null;
   }
-  /** Run cleanup hooks in reverse registration order and report that the backend is stopping. */
+  /**
+   * Wait for background usage still being sent, then run cleanup hooks in reverse
+   * registration order and report that the backend is stopping.
+   */
   async shutdown() {
+    await Promise.allSettled(this.pendingReports);
     await this.shutdownManager.shutdown();
   }
   /** Register a cleanup function to run during graceful shutdown. */
@@ -43910,17 +44352,17 @@ function isValidPermission(permission2) {
   return separator > 0 && separator < permission2.length - 1 && permission2.slice(0, separator) !== "*";
 }
 var WILDCARD = "*";
-function permissionSatisfies(required2, granted) {
-  if (!isValidPermission(required2)) return false;
+function permissionSatisfies(required3, granted) {
+  if (!isValidPermission(required3)) return false;
   if (granted === void 0) return true;
   if (granted.includes(WILDCARD)) return true;
-  if (granted.includes(required2)) return true;
-  const idx = required2.indexOf(":");
-  if (idx > 0 && idx < required2.length - 1) {
-    const subject = required2.slice(0, idx);
+  if (granted.includes(required3)) return true;
+  const idx = required3.indexOf(":");
+  if (idx > 0 && idx < required3.length - 1) {
+    const subject = required3.slice(0, idx);
     if (subject !== WILDCARD && granted.includes(`${subject}:${WILDCARD}`))
       return true;
-    if (required2.slice(idx + 1) === WILDCARD && subject !== WILDCARD) {
+    if (required3.slice(idx + 1) === WILDCARD && subject !== WILDCARD) {
       const prefix = `${subject}:`;
       return granted.some(
         (permission2) => isValidPermission(permission2) && permission2.startsWith(prefix)
@@ -44260,6 +44702,12 @@ var DevUsageSink = class {
       at: Date.now()
     });
   }
+  /** Record usage that no request caused, captured by the dev gateway. */
+  recordBackgroundUsage(event) {
+    let meters = {};
+    if (event.measurement) meters = rawDimsUnitsOf(event.measurement);
+    this.events.push({ source: "background", meters, event, at: Date.now() });
+  }
   /** Total quantity per meter key across every recorded event. */
   byMeter() {
     const out = {};
@@ -44408,7 +44856,12 @@ function createDevRuntime(options) {
     onReportUsage: (event) => {
       usage.recordReportUsage(event);
       options.usageJsonl?.(JSON.stringify({ source: "reportUsage", event }));
-    }
+    },
+    onBackgroundUsage: (event) => {
+      usage.recordBackgroundUsage(event);
+      options.usageJsonl?.(JSON.stringify({ source: "background", event }));
+    },
+    backgroundUsageReply: options.backgroundUsageReply
   };
   if (options.businessId) gatewayOptions.businessId = options.businessId;
   if (options.backendId) gatewayOptions.backendId = options.backendId;
@@ -44537,6 +44990,7 @@ function createDevRuntime(options) {
       usage.reset();
       trace.reset();
       gateway.reportUsageEvents.length = 0;
+      gateway.backgroundUsageEvents.length = 0;
     }
   };
   fs.dev = devRuntime;
@@ -44699,7 +45153,7 @@ async function signWebhookBodyForTesting(input2) {
     rootKid: TEST_ROOT_KID,
     timestamp: timestamp3
   });
-  const text = (value) => {
+  const text2 = (value) => {
     if (typeof value === "string") return value;
     return "";
   };
@@ -44707,9 +45161,9 @@ async function signWebhookBodyForTesting(input2) {
     buildWebhookSigningStringV22({
       webhookId: input2.id,
       timestamp: timestamp3,
-      businessId: text(claims.businessId),
-      environmentId: text(claims.environmentId),
-      eventType: text(claims.type),
+      businessId: text2(claims.businessId),
+      environmentId: text2(claims.environmentId),
+      eventType: text2(claims.type),
       bodyHash: await hashBody2(new TextEncoder().encode(input2.body)),
       keyIds,
       certificateKid: TEST_KID

@@ -14,7 +14,7 @@ install to deploy.
 This is the backend SDK: it runs inside your API, on your customers' requests.
 It is not a client for the Farther Shore management API.
 
-> **Status: `0.33.1`.** Pre-1.0: a minor release may break the API, so pin an
+> **Status: `0.34.0`.** Pre-1.0: a minor release may break the API, so pin an
 > exact version or a patch range and upgrade deliberately.
 
 ## Contents
@@ -207,8 +207,7 @@ await ctx.report({
 
 `ctx.report()` picks the transport. Before the response is sent, usage rides
 signed response headers and costs no network call. After the response is sent,
-or from a background job holding `ctx`, it is delivered over a signed request
-to the platform. The result is `{ ok, transport }`, where `transport` is a
+it is delivered over a signed request to the platform. The result is `{ ok, transport }`, where `transport` is a
 `Transport` value. Malformed usage throws a `MeteringError`; a delivery failure
 resolves `{ ok: false, reason }` and never breaks your endpoint.
 
@@ -256,6 +255,47 @@ consumed as decimal strings:
 ```ts
 await ctx.report({ unitsConsumed: { credits: "2.5" } });
 ```
+
+### Background usage: no request
+
+Some usage has no request behind it: a running sandbox, stored data, a nightly
+job. Declare it in your business with `fs.backgroundUsage()`, save who it is
+for when the customer starts the work, and report while the work runs:
+
+```ts
+declare const sandbox: { id: string; stop(): Promise<void> };
+
+// In the request that starts the sandbox.
+const customer = {
+  subscriberId: ctx.signedContext!.subscriberId,
+  reportUrl: ctx.reportUrl,
+};
+
+// Every minute while it runs.
+const minute = new Date();
+const result = await fs.reportBackgroundUsage({
+  source: "sandbox_compute",
+  ...customer,
+  eventId: `${sandbox.id}:${minute.toISOString()}`,
+  occurredAt: minute,
+  unitsConsumed: { compute_ms: "60000" },
+});
+if (result.ok && result.stop) await sandbox.stop();
+```
+
+The amount is what `ctx.report()` takes: units, a measurement, or both. It is
+drawn from the same balance and counted against the same limits as the
+customer's requests. The work has already happened, so a report is counted even
+when nothing is left, and `stop` tells you to end the work. `stopReason` is a
+`BackgroundUsageStopReason` value. The work can only stop when a report is
+answered, so report often.
+
+When `result.ok` is false the usage is not confirmed. With no `result.status`, a
+429 or a 5xx, send it again later with the same `eventId` and `occurredAt`,
+within 7 days: the same `eventId` never counts twice. Any other status is a
+refusal: keep the report and fix its cause first. A client with
+`metering: { enabled: false }` sends no report at all, and answers without a
+status each time.
 
 ## Webhooks
 
@@ -389,7 +429,7 @@ environment**: `initFromEnv()` reads `FS_SECRET_KEY` (`SECRET_KEY_ENV`) when
 | `nonceStore`   | `NonceStore`                   | in memory, this process only     | Where accepted request ids are remembered, for replay protection. |
 | `environments` | `EnvironmentSelector[]`        | every environment the key serves | Limits the client to some environments.                           |
 | `webhooks`     | `RuntimeWebhookOptions`        | none                             | Webhook handlers, `onUnknown`, `nonceStore` and secrets.          |
-| `metering`     | `{ enabled?: boolean }`        | enabled                          | `false` stops delivering usage reported after the response.       |
+| `metering`     | `{ enabled?: boolean }`        | enabled                          | `false` stops delivering late and background usage reports.       |
 | `instanceId`   | `string`                       | none                             | Names this replica in the health status it reports.               |
 | `env`          | `Record<string, string>`       | `process.env`                    | Where `FS_SECRET_KEY` is read from, for tests.                    |
 
@@ -472,6 +512,7 @@ export function isForgedOrAltered(error: unknown): boolean {
 | `invalid_meter_key`           | none   | A `MeteringError`: a meter, measure or dimension name is invalid.              |
 | `invalid_meter_value`         | none   | A `MeteringError`: a value is negative, too large or inconsistent.             |
 | `invalid_units_consumed`      | none   | A `MeteringError`: a `unitsConsumed` key or amount is invalid.                 |
+| `invalid_background_usage`    | none   | A `FartherShoreError`: a background usage field is missing or malformed.       |
 | `invalid_configuration`       | none   | Thrown at startup for an option the SDK cannot honour.                         |
 
 ## Testing
@@ -510,6 +551,8 @@ rt.authz.requirePermission(ctx, "widgets:write");
   client.
 - **Usage and traces.** `rt.usage.byMeter()` sums reported usage;
   `rt.trace.forRequest(id)` says why a request was verified or denied.
+  Pass `backgroundUsageReply` to `createDevRuntime()` to set what the platform
+  answers a background report, so a test can have one ask for a stop.
 - **Webhooks.** `await signWebhookForTesting({ secretKey, type, data })`
   returns a signed delivery to send to a receiver built with
   `roots: TEST_ROOTS`.

@@ -3,6 +3,7 @@ import type { ReconcileResult } from "../reflect/reconcile.js";
 import { RuntimeWebhookReceiver, type RuntimeWebhookOptions } from "./runtime-webhooks.js";
 import { type Logger } from "./logger.js";
 import { type EnvironmentSelector } from "./environment-selectors.js";
+import { type BackgroundUsageInput, type BackgroundUsageResult } from "./background-usage.js";
 import { type ResponseSink } from "./report.js";
 import { type NonceStore } from "./nonceCache.js";
 import { type ReplayProtectionDiagnostic } from "./replay-protection.js";
@@ -122,6 +123,8 @@ export declare class FartherShore {
     private readonly nonceCache;
     private readonly replayProtectionDiagnostic;
     private readonly shutdownManager;
+    /** Background usage still being sent, retries included: `shutdown()` waits for it. */
+    private readonly pendingReports;
     /** Bounds the on-demand bootstrap refreshes an unknown route id can trigger. */
     private readonly routeRefreshLimiter;
     private keyId;
@@ -179,6 +182,55 @@ export declare class FartherShore {
      */
     private reportPostStreamUsage;
     /**
+     * Reports usage that no request caused: a running sandbox, stored data, a
+     * nightly job. The usage is drawn from the customer's balance and counted
+     * against their limits together with their requests, and the answer says
+     * whether their work should stop.
+     *
+     * Declare the source with `fs.backgroundUsage()` in your business first.
+     * Save `ctx.signedContext.subscriberId` and `ctx.reportUrl` from the request
+     * that starts the work, and report at a regular interval while it runs. The
+     * work has already happened, so a report is counted even when nothing is
+     * left, and the work can only stop when a report is answered: report often.
+     *
+     * @param input The source, the customer, your id for the usage, when it
+     *   happened, and the amount.
+     * @returns `{ ok: true, stop }` when the usage was counted, now or by an
+     *   earlier try with the same `eventId`. `{ ok: false, reason }` when that is
+     *   not confirmed. With no `status`, a 429 or a 5xx, report it again later
+     *   with the same `eventId`, which never counts twice. Any other `status` is
+     *   a refusal: the same report is refused again until its cause is fixed.
+     * @throws {FartherShoreError} `invalid_background_usage` when the source,
+     *   customer, id, time or address is missing or malformed.
+     * @throws {MeteringError} When the amount is malformed.
+     *
+     * @example Bill a sandbox for each minute it runs
+     * ```ts
+     * import { initFromEnv } from "@farthershore/backend";
+     *
+     * const fs = initFromEnv();
+     *
+     * type Sandbox = {
+     *   id: string;
+     *   subscriberId: string;
+     *   reportUrl: string;
+     *   stop(): Promise<void>;
+     * };
+     *
+     * export async function billMinute(sandbox: Sandbox, minute: Date): Promise<void> {
+     *   const { id, subscriberId, reportUrl } = sandbox;
+     *   const eventId = `${id}:${minute.toISOString()}`;
+     *   const result = await fs.reportBackgroundUsage({
+     *     subscriberId, reportUrl, eventId, source: "sandbox_compute",
+     *     occurredAt: minute, unitsConsumed: { compute_ms: "60000" },
+     *   });
+     *   if (!result.ok) throw new Error(result.reason);
+     *   if (result.stop) await sandbox.stop();
+     * }
+     * ```
+     */
+    reportBackgroundUsage(input: BackgroundUsageInput): Promise<BackgroundUsageResult>;
+    /**
      * How far replay protection actually reaches — `"shared"` (enforced across
      * every replica) or `"single-instance"` (this process only). Deployment
      * diagnostic: log it at boot, or assert on it in a smoke test, so the mode is
@@ -188,7 +240,10 @@ export declare class FartherShore {
     /** Current local health report. */
     health(): RuntimeHealthReport;
     private tunnelHealth;
-    /** Run cleanup hooks in reverse registration order and report that the backend is stopping. */
+    /**
+     * Wait for background usage still being sent, then run cleanup hooks in reverse
+     * registration order and report that the backend is stopping.
+     */
     shutdown(): Promise<void>;
     /** Register a cleanup function to run during graceful shutdown. */
     onShutdown(hook: () => Promise<void> | void): void;
