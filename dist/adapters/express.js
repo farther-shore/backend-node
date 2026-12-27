@@ -295,8 +295,10 @@ var HTTP_HEADER_NAMES = {
   authorization: "authorization",
   contentLength: "content-length",
   contentType: "content-type",
-  retryAfter: "retry-after"
+  retryAfter: "retry-after",
+  transferEncoding: "transfer-encoding"
 };
+var JSON_CONTENT_TYPE = "application/json";
 var MAX_BODY_BYTES = 10 * 1024 * 1024;
 
 // src/webhooks/types.ts
@@ -322,6 +324,7 @@ var WEBHOOK_SIGNATURE_HEADER = WEBHOOK_HEADER_NAMES.signature;
 var WEBHOOK_EVENT_HEADER = WEBHOOK_HEADER_NAMES.event;
 
 // src/core/errors.ts
+var SDK_ERROR_BRAND = /* @__PURE__ */ Symbol.for("@farthershore/backend.FartherShoreError");
 var FartherShoreError = class extends Error {
   code;
   /** The HTTP status to answer with, or `null` for a non-HTTP code. */
@@ -356,8 +359,17 @@ var FartherShoreError = class extends Error {
     if (options.details !== void 0) {
       this.details = options.details;
     }
+    Object.defineProperty(this, SDK_ERROR_BRAND, { value: true });
   }
 };
+function isSdkErrorFromAnyBundle(error) {
+  if (error instanceof FartherShoreError) return true;
+  if (!(error instanceof Error)) return false;
+  if (Reflect.get(error, SDK_ERROR_BRAND) !== true) return false;
+  const status = Reflect.get(error, "status");
+  const code = Reflect.get(error, "code");
+  return typeof code === "string" && (status === null || typeof status === "number");
+}
 var FartherShorePermissionError = class extends FartherShoreError {
   /** The permission key that was required but not held. */
   requiredPermission;
@@ -584,13 +596,24 @@ var RESERVED_KEYS = new Set(
   Object.getOwnPropertyNames(Object.prototype).concat("prototype")
 );
 
+// src/core/report.ts
+var REGISTRY = /* @__PURE__ */ Symbol.for("@farthershore/backend.stampedUsageDiscards");
+var DISCARDS = globalThis[REGISTRY] ??= /* @__PURE__ */ new WeakMap();
+function discardStampedUsage(report) {
+  DISCARDS.get(report)?.();
+}
+
 // src/core/stream-meter.ts
 var MAX_SAFE_TOTAL = Number.MAX_SAFE_INTEGER;
-var METERS = /* @__PURE__ */ new WeakMap();
+var REGISTRY2 = /* @__PURE__ */ Symbol.for("@farthershore/backend.streamMeters");
+var METERS = globalThis[REGISTRY2] ??= /* @__PURE__ */ new WeakMap();
 async function settleStreamMeter(ctx) {
   const meter = METERS.get(ctx.meterStream)?.();
   if (meter === void 0 || meter.ended) return null;
   return meter.end();
+}
+function discardStreamMeter(ctx) {
+  METERS.get(ctx.meterStream)?.()?.discard();
 }
 
 // src/core/permissions.ts
@@ -645,6 +668,64 @@ function requirePrincipal(ctx, options = {}) {
   return ctx;
 }
 
+// src/adapters/internal/shared.ts
+var JSON_SUFFIX = "+json";
+var FORM_CONTENT_TYPE = "application/x-www-form-urlencoded";
+var TEXT_PREFIX = "text/";
+function isTypedError(error) {
+  return isSdkErrorFromAnyBundle(error) && error.status !== null;
+}
+function mediaType(contentType) {
+  return (contentType ?? "").split(";")[0]?.trim().toLowerCase() ?? "";
+}
+function parseCapturedBody(contentType, bytes) {
+  if (bytes.byteLength === 0) return void 0;
+  const type = mediaType(contentType);
+  if (type === JSON_CONTENT_TYPE || type.endsWith(JSON_SUFFIX)) {
+    return JSON.parse(new TextDecoder().decode(bytes));
+  }
+  if (type === FORM_CONTENT_TYPE) {
+    return Object.fromEntries(
+      new URLSearchParams(new TextDecoder().decode(bytes))
+    );
+  }
+  if (type.startsWith(TEXT_PREFIX)) return new TextDecoder().decode(bytes);
+  return bytes;
+}
+function holdsParsedBody(body) {
+  if (body === void 0 || body === null) return false;
+  if (typeof body === "string" || body instanceof Uint8Array) return false;
+  if (typeof body !== "object") return true;
+  if (Array.isArray(body)) return body.length > 0;
+  return Object.keys(body).length > 0;
+}
+function declaresBody(headers) {
+  if (headers[HTTP_HEADER_NAMES.transferEncoding] !== void 0) return true;
+  const declared = headers[HTTP_HEADER_NAMES.contentLength];
+  let length = declared;
+  if (Array.isArray(declared)) length = declared[0];
+  return Number(length) > 0;
+}
+var CLIENT_ERROR = 400;
+var SERVER_ERROR = 500;
+var isClientStatus = (status) => typeof status === "number" && status >= CLIENT_ERROR && status < SERVER_ERROR;
+function isFailure(error) {
+  if (isTypedError(error)) return false;
+  if (typeof error !== "object" || error === null) return true;
+  const raised = error;
+  return !isClientStatus(raised.status) && !isClientStatus(raised.statusCode);
+}
+function abandonUsage(ctx) {
+  discardStreamMeter(ctx);
+  discardStampedUsage(ctx.report);
+}
+function parsedBodyRefusal() {
+  return new FartherShoreError(
+    ErrorCode.RAW_BODY_UNAVAILABLE,
+    "a body parser ran before the FartherShore middleware and kept no raw bytes; mount the middleware first"
+  );
+}
+
 // src/adapters/express.ts
 function createExpressMiddleware(fs, options = {}) {
   if (Object.hasOwn(options, "always")) {
@@ -659,7 +740,7 @@ function createExpressMiddleware(fs, options = {}) {
 async function runMiddleware(fs, options, req, res, next) {
   try {
     const { path, query } = splitUrl(req);
-    if (path === WEBHOOK_PATH) {
+    if (fs.publicPath(path) === WEBHOOK_PATH) {
       if (req.method !== "POST") {
         res.setHeader(HTTP_HEADER_NAMES.allow, "POST");
         answer(res, ErrorCode.METHOD_NOT_ALLOWED);
@@ -680,7 +761,32 @@ async function runMiddleware(fs, options, req, res, next) {
     const contentType = headerValue(req.headers, HTTP_HEADER_NAMES.contentType);
     const streamingExempt = isStreamingExempt(contentType);
     let body = null;
-    if (!streamingExempt) body = extractRawBody(req);
+    let captured = null;
+    if (!streamingExempt) {
+      if (isUnread(req)) {
+        await fs.proveSignature({
+          method: req.method,
+          path,
+          query,
+          headers: req.headers
+        });
+        captured = await readBounded(
+          req,
+          MAX_BODY_BYTES,
+          ErrorCode.BODY_TOO_LARGE
+        );
+        body = captured;
+      } else {
+        if (req.rawBody === void 0 && holdsParsedBody(req.body)) {
+          throw parsedBodyRefusal();
+        }
+        body = extractRawBody(req);
+        if (isEmpty(body) && declaresBody(req.headers)) {
+          throw parsedBodyRefusal();
+        }
+      }
+    }
+    const sink = expressResponseSink(res);
     const ctx = await fs.verifyRequest(
       {
         method: req.method,
@@ -690,10 +796,16 @@ async function runMiddleware(fs, options, req, res, next) {
         body,
         streamingExempt
       },
-      { responseSink: expressResponseSink(res) }
+      { responseHeaders: sink.headers }
     );
     req.fartherShore = ctx;
+    ABANDONS.set(req, () => {
+      if (res.headersSent === true) return;
+      sink.drop();
+      abandonUsage(ctx);
+    });
     settleMeterOnClose(res, ctx, fs.logger);
+    if (captured !== null && !handBack(req, res, captured, contentType)) return;
     stripFartherShoreHeaders(req);
     next();
   } catch (error) {
@@ -701,17 +813,29 @@ async function runMiddleware(fs, options, req, res, next) {
   }
 }
 function expressResponseSink(res) {
+  const stamped = /* @__PURE__ */ new Set();
   return {
-    canStampHeaders: () => res.headersSent !== true,
-    onFinish: (listener) => {
-      res.on?.("close", listener);
-    },
-    stampHeaders: (headers) => {
-      for (const [name, value] of Object.entries(headers)) {
-        res.setHeader(name, value);
+    headers: {
+      canStampHeaders: () => res.headersSent !== true,
+      onFinish: (listener) => {
+        res.on?.("close", listener);
+      },
+      stampHeaders: (headers) => {
+        for (const [name, value] of Object.entries(headers)) {
+          res.setHeader(name, value);
+          stamped.add(name);
+        }
       }
+    },
+    drop: () => {
+      for (const name of stamped) res.removeHeader?.(name);
+      stamped.clear();
     }
   };
+}
+var ABANDONS = /* @__PURE__ */ new WeakMap();
+function isEmpty(body) {
+  return body === null || body.byteLength === 0;
 }
 function answer(res, code) {
   res.status(statusForCode(code)).json({ error: code });
@@ -757,6 +881,9 @@ function refusalOf(error) {
 }
 function fail2(res, error, options, req, logger) {
   const refusal = refusalOf(error);
+  if (refusal.code === ErrorCode.BODY_HASH_MISMATCH && parsedWithoutBytes(req)) {
+    refusal.message += " (a body parser ran before fs.middleware(), so the signed bytes are gone: mount fs.middleware() first, or keep them as req.rawBody)";
+  }
   const report = options.onVerificationError ?? ((d) => {
     safeWarn(
       () => logger.warn(
@@ -772,7 +899,7 @@ function fail2(res, error, options, req, logger) {
       message: refusal.message,
       status: refusal.status,
       method: req.method ?? "",
-      path: req.url ?? ""
+      path: splitUrl(req).path
     });
   });
 }
@@ -820,7 +947,7 @@ function createExpressHandler(optionsOrHandler, maybeHandler) {
       if (!withPrincipal.signedContext) throw unverifiedContext();
       verified = withPrincipal;
     } catch (error) {
-      failHandler(res, next, error);
+      failHandler(req, res, next, error);
       return;
     }
     void Promise.resolve().then(() => {
@@ -833,7 +960,7 @@ function createExpressHandler(optionsOrHandler, maybeHandler) {
         res,
         next
       );
-    }).catch((error) => failHandler(res, next, error));
+    }).catch((error) => failHandler(req, res, next, error));
   };
 }
 function unverifiedContext() {
@@ -842,12 +969,31 @@ function unverifiedContext() {
     "the request has no verified context: mount fs.middleware() before fs.handler()"
   );
 }
-function failHandler(res, next, error) {
-  if (error instanceof FartherShoreError && error.status !== null) {
+function failHandler(req, res, next, error) {
+  if (res.headersSent === true) {
+    next(error);
+    return;
+  }
+  if (isSdkErrorFromAnyBundle(error) && error.status !== null) {
     res.status(error.status).json({ error: error.code, ...error.details ?? {} });
     return;
   }
+  if (isFailure(error)) ABANDONS.get(req)?.();
   next(error);
+}
+function isUnread(req) {
+  return typeof req[Symbol.asyncIterator] === "function" && req.rawBody === void 0 && req.readableEnded !== true && req.readableDidRead !== true;
+}
+function handBack(req, res, bytes, contentType) {
+  req.rawBody = bytes;
+  if (bytes.byteLength === 0) return true;
+  try {
+    req.body = parseCapturedBody(contentType, bytes);
+    return true;
+  } catch {
+    answer(res, ErrorCode.INVALID_JSON);
+    return false;
+  }
 }
 function splitUrl(req) {
   const raw = req.originalUrl ?? req.url ?? req.path ?? "/";
@@ -857,6 +1003,10 @@ function splitUrl(req) {
 }
 function isStreamingExempt(contentType) {
   return isStreamingExemptContentType(contentType);
+}
+function parsedWithoutBytes(req) {
+  const body = req.body;
+  return req.rawBody === void 0 && typeof body === "object" && body !== null && !(body instanceof Uint8Array);
 }
 function extractRawBody(req) {
   const raw = req.rawBody;
@@ -878,14 +1028,21 @@ async function webhookRawBody(req, maxBodyBytes = WEBHOOK_MAX_BODY_BYTES) {
     return extractRawBody(req);
   }
   if (req.body !== void 0 || !req[Symbol.asyncIterator]) return null;
+  return readBounded(
+    req,
+    maxBodyBytes,
+    ErrorCode.PAYLOAD_TOO_LARGE
+  );
+}
+async function readBounded(stream, maxBytes, tooLarge) {
   const chunks = [];
   let size = 0;
-  for await (const chunk of req) {
+  for await (const chunk of stream) {
     size += chunk.byteLength;
-    if (size > maxBodyBytes) {
+    if (size > maxBytes) {
       throw new FartherShoreError(
-        ErrorCode.PAYLOAD_TOO_LARGE,
-        "webhook body exceeds the receiver limit"
+        tooLarge,
+        `request body exceeds the ${maxBytes}-byte limit`
       );
     }
     chunks.push(chunk);

@@ -6,6 +6,42 @@ versions may include breaking changes.
 
 ## [Unreleased]
 
+## [0.35.0] - 2026-12-25
+
+- Adapters for Fastify (`@farthershore/backend/fastify`), Koa (`/koa`), Hono (`/hono`), a bare `node:http` server (`/node`) and any `Request`/`Response` host such as a Next.js route handler or a worker (`/fetch`). Each framework is an optional peer dependency. Every adapter passes the same conformance cases against the real framework, Express 4 and 5 included.
+- **Breaking:** the Express middleware reads the request body itself, up to the platform's 10 MiB limit, and sets `req.body` and `req.rawBody`. Remove `express.raw()` from in front of it, or raise its `limit` to `"10mb"`: with the default limit, bodies over 100 kB were refused before they could be verified. A body over 10 MiB is refused with `413 body_too_large`, and malformed JSON with `400 invalid_json`.
+- **Breaking:** `CloudflaredSupervisor`, `nodeSpawn` and `REDACTED_TOKEN` are exported from `@farthershore/backend/tunnel`, not the main entry point. Their types are still exported from it.
+- Every adapter proves the signature from the headers before it reads the body, so a request without a valid signature is refused with `401` whatever its size and is never buffered. `fs.proveSignature()` does the same for your own adapter, and refuses with the codes `fs.verifyRequest()` gives.
+- `fs.flush()` waits for usage still being delivered and leaves the runtime open. Await it before you return on a host that freezes the process and has no keep-alive hook to pass as `waitUntil`. `fs.flush({ timeoutMs })` bounds the wait (30 seconds by default) and resolves `false` if deliveries were still in flight. `fs.shutdown()` now waits for the same deliveries.
+- The main entry point, `/fetch`, `/hono` and `/webhooks` import no Node.js module and use no `Buffer`, so they load on runtimes other than Node.js. The embedded tunnel and route comparison are loaded only when used.
+- **Breaking:** Node.js 22.12 or later is required (`engines.node`). Every entry point can be loaded with `require()`.
+- **Breaking:** the `responseSink` option of `fs.verifyRequest()` is renamed `responseHeaders`. The object it takes is unchanged.
+- `fs.handler()` and the other adapters' handler wrappers answer an SDK error with its status whichever entry point raised it. A handler that threw a `FartherShoreError` from `@farthershore/backend` under the `@farthershore/backend/testing` runtime was answered `500`, while production answered the error's own status.
+- `fs.verifyRequest(input, { waitUntil })` hands usage delivered after the response to the host's keep-alive hook, so a host that freezes once it has answered does not drop it. `VerifyRequestHostOptions` and `ResponseHeaders` are exported types.
+- `fs.handler()` no longer writes a second response when a handler throws one of the SDK's errors after the response has started. The error goes to Express's `next()`. It was an unhandled rejection, which stops the process on current Node.js.
+- `onVerificationError` receives the full path without the query. Under a mounted router it received the path with the mount removed, and the query string with it.
+- A body that a parser mounted before the Express, Koa or `node:http` adapter parsed, with no raw bytes kept, is refused with `400 raw_body_unavailable`, and the log says a parser ran first. A request signed as having no body was verified against nothing, so a body added on the way reached the handler.
+- The Express and `node:http` adapters prove the signature before reading any body, including one sent with no declared length.
+- `createNodeHandler` cuts the response off when a handler throws after the response has started. It was left open until the host timed it out.
+- The Fetch and Hono adapters check a JSON body's syntax only once it has verified, so a body changed on the way is `401 body_hash_mismatch` and no longer `400 invalid_json`.
+- Every adapter drops the usage a handler reported before it failed with an unhandled error, when the response had not started: the usage on the response headers and an open stream meter are discarded, and nothing is delivered afterwards. An SDK error raised in the handler, and an error your app raised with a `4xx` status, keep it: the Fetch and Hono adapters now put that usage on the refusal. In Express this covers handlers wrapped in `fs.handler`.
+- A request whose headers declare a body that something read before the Express, Koa or `node:http` adapter, leaving no bytes, is refused with `400 raw_body_unavailable`. So is a parsed number or boolean with no raw bytes kept (`express.json({ strict: false })`), and a Fetch or Hono `Request` whose body was already used, which was `401 body_hash_mismatch`.
+- `createNodeHandler` leaves the connection alone when a handler throws after it has ended its response. It destroyed the socket, which closed a keep-alive connection.
+- `@farthershore/backend/express/augment` adds `req.fartherShore` and `req.rawBody` to Express's request type.
+- `initFromEnv({ basePath: "/api" })` serves a backend whose origin has a path, such as `https://example.com/api`. The gateway signs the path your customer called, so every request, webhook and usage report was refused when your host passed the prefix on. `fs.publicPath(path)` gives a custom adapter the path without it. A character outside printable ASCII is written percent-encoded, as in the URL.
+- `SignatureRefusalReason` names the values a signature refusal's `details.reason` can hold.
+- The README's shared replay store keeps request ids for 70 seconds, which is what the 60-second signature window needs.
+- The signature window counts fractions of a second. A request signed five seconds ahead of your clock could be replayed for up to a second after its id was forgotten.
+- A timestamp or environment version that is not written as a plain whole number, such as `1e9`, is refused as `malformed_signature`.
+- `environment.preview(name)` also accepts the preview's name, such as `pr-42`. It matched the id and the generated slug only, so a runtime bound to a preview by its name refused every request. Without `backend`, a name that fits more than one preview now selects none, and its requests are refused with `environment_mismatch`.
+- When the platform cannot be reached, a cached configuration keeps working for five minutes after its refresh was due. It was dropped as soon as a scheduled refresh failed. A request the cached configuration can serve now waits two seconds at most for a newer one, and after a failure the next refresh waits 30 seconds. A successful answer that is not a valid configuration, such as a proxy's HTML page, counts as a failed refresh.
+- When the platform refuses the secret key, or answers for another deployment, every request is refused until a refresh succeeds, even while the cached configuration is fresh. Another deployment's configuration is never stored, so one wrong answer no longer blocks the process until its next scheduled refresh.
+- In `verifyRequest()`'s dependencies, `refreshRouteSet` is called with `{ servable }`, which says whether the request can be served without the refresh. A `FartherShoreError` it throws for such a request refuses it.
+- A webhook handler, `onUnknown` or `nonceStore` that fails is logged with the delivery id, the event type and the error's message. `createWebhookHandler()` takes a `logger`; `fs.webhooks` uses the client's.
+- `fs.ready(app)` no longer reports missing routes when it cannot list all of them, as with a router mounted on Express 5. It logs that the comparison was skipped, confirms the routes it can list, and answers `inSync: false`. `reflectRoutesDetailed()` also counts nested routers, mounted apps and pattern paths in `unreflectable`.
+- `createDevRuntime({ basePath })` tests an app that is served under a path. Personas sign the path without it, as the gateway does.
+- The README describes the `backend` and `environment` options, the variables they default to, and webhooks without a signing secret.
+
 ## [0.34.0] - 2026-12-18
 
 - `fs.reportBackgroundUsage()` reports usage that no request caused, such as a running sandbox or stored data. The answer says whether the customer's work should stop (`BackgroundUsageStopReason`) and what is left of their balance. It needs no startup call.

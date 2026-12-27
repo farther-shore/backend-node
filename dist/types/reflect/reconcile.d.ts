@@ -21,7 +21,10 @@ export interface ReportSink {
     confirmServed(confirm: PendingConfirm): Promise<void> | void;
 }
 export interface ReconcileResult {
-    /** Reflected surface matched the declared lock. */
+    /**
+     * Reflected surface matched the declared lock. Also `false` when some routes
+     * could not be listed, so nothing was compared.
+     */
     inSync: boolean;
     /** A drift report was sent. */
     reportedDrift: boolean;
@@ -37,6 +40,11 @@ export interface ReconcileResult {
  */
 export declare function reconcileOnStartup(args: {
     reflected: readonly ReflectedRoute[];
+    /**
+     * Whether `reflected` is every route the app serves. A partial list proves a
+     * route is served, never that one is missing, so it reports no drift.
+     */
+    complete: boolean;
     bootstrap: StartupBootstrap;
     report: ReportSink;
 }): Promise<ReconcileResult>;

@@ -14,7 +14,7 @@ install to deploy.
 This is the backend SDK: it runs inside your API, on your customers' requests.
 It is not a client for the Farther Shore management API.
 
-> **Status: `0.34.0`.** Pre-1.0: a minor release may break the API, so pin an
+> **Status: `0.35.0`.** Pre-1.0: a minor release may break the API, so pin an
 > exact version or a patch range and upgrade deliberately.
 
 ## Contents
@@ -35,10 +35,11 @@ It is not a client for the Farther Shore management API.
 
 ## Requirements
 
-- Node.js 22 or later.
-- Express 4 or 5 for the Express adapter (an optional peer dependency). The
-  core works with any framework that gives you the method, path, query,
-  headers and raw body of a request.
+- Node.js 22.12 or later.
+- A framework is optional. There are adapters for Express 4 and 5, Fastify 5,
+  Koa 2 and 3, Hono 4, a bare `node:http` server and any host that speaks the
+  Fetch API (`Request` in, `Response` out). Each framework is an optional peer
+  dependency: install only the one you use.
 
 ## Installation
 
@@ -46,19 +47,36 @@ It is not a client for the Farther Shore management API.
 npm install @farthershore/backend
 ```
 
-The package ships ES modules and TypeScript declarations. Its entry points:
+The package ships ES modules and TypeScript declarations. A CommonJS app can
+load every entry point with `require()`. Its entry
+points:
 
-| Import                           | What it holds                                                   |
-| -------------------------------- | --------------------------------------------------------------- |
-| `@farthershore/backend`          | The client, the verified request, usage, errors and vocabulary. |
-| `@farthershore/backend/webhooks` | A standalone webhook receiver that needs only a signing secret. |
-| `@farthershore/backend/testing`  | A stand-in platform, signed test callers and test webhooks.     |
-| `@farthershore/backend/express`  | The Express adapter on its own.                                 |
+| Import                                  | What it holds                                                     | Loads on     |
+| --------------------------------------- | ----------------------------------------------------------------- | ------------ |
+| `@farthershore/backend`                 | The client, the verified request, usage, errors and vocabulary.   | Any runtime  |
+| `@farthershore/backend/fetch`           | The adapter for `Request`/`Response` hosts.                       | Any runtime  |
+| `@farthershore/backend/hono`            | Hono middleware.                                                  | Any runtime  |
+| `@farthershore/backend/webhooks`        | A standalone webhook receiver that needs only the secret key.     | Any runtime  |
+| `@farthershore/backend/express`         | The Express adapter on its own.                                   | Node.js only |
+| `@farthershore/backend/express/augment` | Types only: adds `req.fartherShore` to Express's request type.    | Node.js only |
+| `@farthershore/backend/fastify`         | The Fastify plugin.                                               | Node.js only |
+| `@farthershore/backend/koa`             | Koa middleware.                                                   | Node.js only |
+| `@farthershore/backend/node`            | The adapter for a bare `node:http` server.                        | Node.js only |
+| `@farthershore/backend/testing`         | A stand-in platform, signed test callers and test webhooks.       | Node.js only |
+| `@farthershore/backend/tunnel`          | The embedded tunnel runner, for a backend with no public address. | Node.js only |
+
+The entry points marked "any runtime" import no Node.js module, so they also
+load on Bun, Deno and worker runtimes. Route
+comparison (`fs.ready(app)`) and the embedded tunnel are loaded only when you
+use them, and need Node.js.
+
+The tunnel's binary comes as an optional dependency for your platform. If you
+do not use the embedded tunnel, `npm install --omit=optional` leaves it out.
 
 ## Quick start
 
 Set your business's secret key in the environment. It is the only value the
-SDK reads from the environment.
+SDK needs.
 
 ```sh
 export FS_SECRET_KEY=fsrt_live_...
@@ -71,8 +89,7 @@ import { initFromEnv } from "@farthershore/backend";
 const fs = initFromEnv(); // reads the secret key from FS_SECRET_KEY
 const app = express();
 
-app.use(express.raw({ type: "*/*" })); // the signature covers the raw body
-app.use(fs.middleware());
+app.use(fs.middleware()); // before any body parser: it reads the body itself
 
 app.post(
   "/v1/widgets",
@@ -91,6 +108,15 @@ process.once("SIGTERM", () => void fs.shutdown());
 request that did not come through the gateway never reaches the handler: the
 middleware answers it with `401` and `{"error":"missing_signature"}`.
 Verification cannot be turned off.
+
+The signature covers the exact bytes of the body, so the middleware reads the
+body itself, up to the platform's 10 MiB limit, and verifies it before
+anything parses it. Your handler then gets a parsed `req.body` (JSON, form or
+text) and the verified bytes as `req.rawBody`. A larger body is refused with
+`413` and `{"error":"body_too_large"}`; malformed JSON with `400` and
+`{"error":"invalid_json"}`. An upload or event stream (`multipart/form-data`,
+`application/octet-stream`, `text/event-stream`) is left unread for your
+handler to stream.
 
 ## The verified request
 
@@ -190,6 +216,8 @@ Bind each runtime process to one explicit backend and one concrete environment
 by passing `backend` and `environment` (`environment.production()` or
 `environment.preview(name)`), or by setting `FS_BACKEND` and `FS_ENVIRONMENT`.
 A request for any other environment is refused with `environment_mismatch`.
+With `environment` alone, so is every request when the name fits more than one
+preview: use the preview's id.
 
 ## Reporting usage
 
@@ -300,8 +328,8 @@ status each time.
 ## Webhooks
 
 Pass handlers to the client, and the middleware receives Farther Shore's
-webhooks at `/_fs/webhooks` (`WEBHOOK_PATH`). The signing secrets are loaded
-with the secret key.
+webhooks at `/_fs/webhooks` (`WEBHOOK_PATH`). There is no signing secret to
+store.
 
 ```ts
 import { WebhookEventType, initFromEnv } from "@farthershore/backend";
@@ -327,7 +355,9 @@ certificate under a platform root this SDK pins, a signature by the certified
 key, and that the delivery names this secret key's id. It rejects a signature
 more than 60 seconds old (with 5 seconds of clock skew), answers `2xx` to
 event types it does not know (pass `onUnknown` to log them) and answers `500`
-when a handler throws, so the platform retries.
+when a handler throws, so the platform retries. A handler, `onUnknown` or
+`nonceStore` that fails is written to the `logger` with the delivery id, the
+event type and the error's message.
 
 Delivery is at least once: the same event can arrive again with the same
 `delivery.webhookId`. Make handlers safe to repeat by keying the effect on that
@@ -368,14 +398,255 @@ export const POST = webhooks.fetch; // Fetch-style runtimes
 
 ## Frameworks
 
+Every adapter does the same five things: it proves the signature from the
+headers and only then reads the body, up to the 10 MiB limit, verifies the
+request fail-closed, hands you the verified context and
+removes every inbound `x-fs-*` header, puts reported usage on the response
+headers while they are open, and settles an open stream meter when the response
+closes. Each also answers platform webhooks on `/_fs/webhooks`. All of them
+pass the same conformance cases, against the real framework.
+
+| Framework            | Import                          | Where the verified context is                 |
+| -------------------- | ------------------------------- | --------------------------------------------- |
+| Express 4 and 5      | `fs.middleware()`, `fs.handler` | `ctx` in `fs.handler`, and `req.fartherShore` |
+| Fastify 5            | `@farthershore/backend/fastify` | `request.fartherShore`                        |
+| Koa 2 and 3          | `@farthershore/backend/koa`     | `ctx.state.fartherShore`                      |
+| Hono 4               | `@farthershore/backend/hono`    | `c.get("fartherShore")`                       |
+| `Request`/`Response` | `@farthershore/backend/fetch`   | `ctx` in the handler                          |
+| `node:http`          | `@farthershore/backend/node`    | `ctx` in the handler                          |
+
+Mount the adapter before any body parser. Usage reported and awaited before
+the response starts rides the response headers with no network call. Those
+headers include `x-fs-metering-token`, which carries your secret key to the
+gateway; the gateway removes it before your customer sees the response. If
+you log response headers, redact every `x-fs-*` header.
+
 ### Express
 
 `fs.middleware()` verifies every request and serves `/_fs/webhooks`.
 `fs.handler(cb)` and `fs.handler({ permission }, cb)` run `cb` only for a
-verified caller. Mount a raw body parser first: the signature covers the exact
-bytes, so a JSON parser must run after the middleware.
+verified caller.
 
-### Other frameworks
+Mount no body parser before the middleware: it reads the body itself and sets
+`req.body` and `req.rawBody`. A parser mounted after it, such as
+`express.json()`, finds the body already parsed and does nothing. If a parser
+must run first, have it keep the raw bytes (`express.raw({ type: "*/*", limit:
+"10mb" })`, or `express.json({ verify })` setting `req.rawBody`); a body that
+was parsed with no bytes kept cannot be verified and is refused with
+`400 raw_body_unavailable`. So is a request whose headers declare a body
+(`Content-Length` above zero, or `Transfer-Encoding`) when something read it
+first and left no bytes, and a `Request` whose body was already used. A body
+sent over HTTP/2 with no length and read before the middleware cannot be told
+from no body at all, which is one more reason to mount the middleware first.
+
+Usage a handler reported before it failed is dropped: when a handler throws
+anything but one of the SDK's errors before its response has started, the
+caller gets a `5xx`, not a result, so the usage on the response headers and an
+open stream meter are discarded. An SDK error (a refused permission) and an
+error your app raised with a `4xx` status keep the usage. In Express this
+covers handlers wrapped in `fs.handler`.
+
+For a typed `req.fartherShore` outside `fs.handler`, import the types once:
+
+```ts
+import "@farthershore/backend/express/augment";
+```
+
+### Fastify
+
+```ts
+import Fastify from "fastify";
+import { initFromEnv, requirePrincipal } from "@farthershore/backend";
+import { createFastifyPlugin } from "@farthershore/backend/fastify";
+
+const fs = initFromEnv();
+const app = Fastify({ bodyLimit: 10 * 1024 * 1024 }); // Fastify's default is 1 MiB
+app.register(createFastifyPlugin(fs));
+
+app.post("/v1/widgets", async (request) => {
+  const ctx = requirePrincipal(request.fartherShore ?? undefined, {
+    permission: "widgets:write",
+  });
+  await ctx.report({ meter: "widgets", values: { created: 1 } });
+  return { org: ctx.principal.org.id };
+});
+```
+
+The plugin applies to the whole app, whichever scope registers it. It hands
+Fastify the bytes it verified, so your schemas, content type parsers and error
+handler work as before. `app.close()` also runs `fs.shutdown()`.
+
+### Koa
+
+```ts
+import Koa from "koa";
+import { initFromEnv, requirePrincipal } from "@farthershore/backend";
+import { createKoaMiddleware } from "@farthershore/backend/koa";
+
+const fs = initFromEnv();
+const app = new Koa();
+app.use(createKoaMiddleware(fs));
+
+app.use(async (ctx) => {
+  const verified = requirePrincipal(ctx.state.fartherShore);
+  await verified.report({ meter: "widgets", values: { created: 1 } });
+  ctx.body = { org: verified.principal.org.id, input: ctx.request.body };
+});
+```
+
+### Hono
+
+```ts
+import { Hono } from "hono";
+import { initFromEnv, requirePrincipal } from "@farthershore/backend";
+import {
+  createHonoMiddleware,
+  type FartherShoreVariables,
+} from "@farthershore/backend/hono";
+
+const fs = initFromEnv();
+const app = new Hono<{ Variables: FartherShoreVariables }>();
+app.use(createHonoMiddleware(fs));
+
+app.post("/v1/widgets", async (c) => {
+  const ctx = requirePrincipal(c.get("fartherShore"));
+  await ctx.report({ meter: "widgets", values: { created: 1 } });
+  return c.json({ org: ctx.principal.org.id });
+});
+```
+
+### Fetch hosts: Next.js route handlers, workers, Bun, Deno
+
+```ts
+import { after } from "next/server";
+import { initFromEnv } from "@farthershore/backend";
+import { createFetchHandler } from "@farthershore/backend/fetch";
+
+const fs = initFromEnv();
+
+export const POST = createFetchHandler(
+  fs,
+  { permission: "widgets:write", waitUntil: (work) => after(() => work) },
+  async (ctx, request) => {
+    const input = await request.json();
+    await ctx.report({ meter: "widgets", values: { created: 1 } });
+    return Response.json({ org: ctx.principal.org.id, input });
+  },
+);
+```
+
+The handler also takes the host's execution context as a second argument, so
+a worker can pass its own: `fetch: (request, env, ctx) => handle(request, ctx)`.
+
+### A bare `node:http` server
+
+```ts
+import { createServer } from "node:http";
+import { initFromEnv } from "@farthershore/backend";
+import { createNodeHandler } from "@farthershore/backend/node";
+
+const fs = initFromEnv();
+
+createServer(
+  createNodeHandler(fs, async (ctx, req, res) => {
+    await ctx.report({ meter: "widgets", values: { created: 1 } });
+    res.setHeader("content-type", "application/json");
+    res.end(JSON.stringify({ org: ctx.principal.org.id, input: req.body }));
+  }),
+).listen(3000);
+```
+
+### NestJS
+
+NestJS runs on Express by default, so use the Express middleware. Turn off
+Nest's own body parser: the middleware reads the body and sets `req.body`.
+
+```ts
+// main.ts
+import { NestFactory } from "@nestjs/core";
+import { initFromEnv } from "@farthershore/backend";
+import { AppModule } from "./app.module";
+
+export const fs = initFromEnv();
+
+const app = await NestFactory.create(AppModule, { bodyParser: false });
+app.use(fs.middleware());
+app.enableShutdownHooks();
+await app.listen(3000);
+```
+
+```ts
+// farther-shore.decorator.ts
+import { createParamDecorator, type ExecutionContext } from "@nestjs/common";
+import { requirePrincipal } from "@farthershore/backend";
+
+/** The verified caller: `@FartherShoreCtx() ctx` in a controller method. */
+export const FartherShoreCtx = createParamDecorator(
+  (_data: unknown, context: ExecutionContext) =>
+    requirePrincipal(context.switchToHttp().getRequest().fartherShore),
+);
+```
+
+Map the SDK's errors in an exception filter, or they become a `500`:
+
+```ts
+import {
+  Catch,
+  type ArgumentsHost,
+  type ExceptionFilter,
+} from "@nestjs/common";
+import { FartherShoreError } from "@farthershore/backend";
+
+@Catch(FartherShoreError)
+export class FartherShoreFilter implements ExceptionFilter {
+  catch(error: FartherShoreError, host: ArgumentsHost) {
+    const res = host.switchToHttp().getResponse();
+    res.status(error.status ?? 500).json({ error: error.code });
+  }
+}
+```
+
+Call `fs.shutdown()` from an `OnApplicationShutdown` provider. On the Fastify
+platform, register `createFastifyPlugin(fs)` on the adapter's instance instead.
+
+### AWS Lambda
+
+Turn the event into a `Request` and use the Fetch adapter. A function URL or
+an HTTP API event gives you the raw path and query, which the signature covers:
+
+```ts
+import { initFromEnv } from "@farthershore/backend";
+import { createFetchHandler } from "@farthershore/backend/fetch";
+
+const fs = initFromEnv({ nonceStore: sharedNonces }); // see Serverless below
+
+const handle = createFetchHandler(fs, async (ctx, request) => {
+  await ctx.report({ meter: "widgets", values: { created: 1 } });
+  return Response.json({ org: ctx.principal.org.id });
+});
+
+export async function handler(event) {
+  let body = event.body || undefined;
+  if (body && event.isBase64Encoded) body = Buffer.from(body, "base64");
+  const response = await handle(
+    new Request(
+      `https://${event.requestContext.domainName}${event.rawPath}?${event.rawQueryString}`,
+      {
+        method: event.requestContext.http.method,
+        headers: event.headers,
+        body,
+      },
+    ),
+  );
+  return {
+    statusCode: response.status,
+    headers: Object.fromEntries(response.headers),
+    body: await response.text(),
+  };
+}
+```
+
+### Any other framework
 
 Call `fs.verifyRequest` with the raw request and answer a `FartherShoreError`
 with its status:
@@ -410,37 +681,62 @@ export async function POST(request: Request): Promise<Response> {
 }
 ```
 
-Without the Express adapter, usage reported before the response travels the
-same way as usage reported after it. Webhooks go to `fs.webhooks.handleRaw()`
-or the standalone receiver.
+This verifies the request and nothing more. Everything else an adapter does is
+then yours:
+
+- Call `fs.proveSignature({ method, path, query, headers })` before you read
+  the body, so a sender without a valid signature cannot make you buffer one.
+- Read no more than 10 MiB of body, and leave uploads and event streams
+  unread, passing `streamingExempt: true`.
+- Do not let handlers read inbound `x-fs-*` headers: the verified context is
+  the only identity to trust.
+- Usage is delivered by a network call after the response, not on the
+  response headers, unless the second argument to `fs.verifyRequest` gives it
+  a way to set them (`responseHeaders`). Pass `waitUntil` there
+  too on a host that freezes once it has answered.
+- End every stream meter yourself, including when the caller disconnects.
+- Route `POST /_fs/webhooks` to `fs.webhooks.handleRaw()` or the standalone
+  receiver.
 
 ## Configuration
 
-Every option is set in code. **Only the secret key comes from the
-environment**: `initFromEnv()` reads `FS_SECRET_KEY` (`SECRET_KEY_ENV`) when
-`secretKey` is not given.
+Every option is set in code. When `secretKey`, `backend` or `environment` is
+not given, `initFromEnv()` reads the environment variable named in its Default
+column.
 
-| Option         | Type                           | Default                          | Purpose                                                           |
-| -------------- | ------------------------------ | -------------------------------- | ----------------------------------------------------------------- |
-| `secretKey`    | `string`                       | `FS_SECRET_KEY`                  | The business's secret key, `fsrt_live_…` or `fsrt_test_…`.        |
-| `coreUrl`      | `string`                       | the production Farther Shore API | The Farther Shore API. Set it only to test against another one.   |
-| `fetchImpl`    | `typeof fetch`                 | the global `fetch`               | How the SDK calls the Farther Shore API.                          |
-| `logger`       | `Logger` (`{ warn(message) }`) | one `console.warn` line each     | Where the SDK writes its warnings.                                |
-| `nonceStore`   | `NonceStore`                   | in memory, this process only     | Where accepted request ids are remembered, for replay protection. |
-| `environments` | `EnvironmentSelector[]`        | every environment the key serves | Limits the client to some environments.                           |
-| `webhooks`     | `RuntimeWebhookOptions`        | none                             | Webhook handlers, `onUnknown`, `nonceStore` and secrets.          |
-| `metering`     | `{ enabled?: boolean }`        | enabled                          | `false` stops delivering late and background usage reports.       |
-| `instanceId`   | `string`                       | none                             | Names this replica in the health status it reports.               |
-| `env`          | `Record<string, string>`       | `process.env`                    | Where `FS_SECRET_KEY` is read from, for tests.                    |
+| Option        | Type                            | Default                                   | Purpose                                                                         |
+| ------------- | ------------------------------- | ----------------------------------------- | ------------------------------------------------------------------------------- |
+| `secretKey`   | `string`                        | `FS_SECRET_KEY`                           | The business's secret key, `fsrt_live_…` or `fsrt_test_…`.                      |
+| `coreUrl`     | `string`                        | the production Farther Shore API          | The Farther Shore API. Set it only to test against another one.                 |
+| `fetchImpl`   | `typeof fetch`                  | the global `fetch`                        | How the SDK calls the Farther Shore API.                                        |
+| `logger`      | `Logger` (`{ warn(message) }`)  | one `console.warn` line each              | Where the SDK writes its warnings.                                              |
+| `nonceStore`  | `NonceStore`                    | in memory, this process only              | Where accepted request ids are remembered, for replay protection.               |
+| `backend`     | `string`                        | `FS_BACKEND`, else the key's own          | The one backend this process serves. Needs `environment` too.                   |
+| `environment` | `string \| EnvironmentSelector` | `FS_ENVIRONMENT`, else all the key serves | The one environment this process serves.                                        |
+| `basePath`    | `string`                        | none                                      | The path of this backend's origin, such as `/api`, when your host passes it on. |
+| `webhooks`    | `RuntimeWebhookOptions`         | none                                      | Webhook handlers, observers and `nonceStore`.                                   |
+| `metering`    | `{ enabled?: boolean }`         | enabled                                   | `false` stops delivering late and background usage reports.                     |
+| `instanceId`  | `string`                        | none                                      | Names this replica in the health status it reports.                             |
+| `env`         | `Record<string, string>`        | `process.env`                             | Where `FS_SECRET_KEY` is read from, for tests.                                  |
 
 `initFromEnv()` makes no network call. It throws a `FartherShoreError` for a
 missing or malformed key (`missing_token`, `invalid_token`) or an option it
 cannot honour (`invalid_configuration`). The client loads its configuration on
 the first request; call `await fs.ready(app)` at startup to load it eagerly.
+Write `basePath` as it appears in the URL, percent-encoded: `/caf%C3%A9`.
+
+The client refreshes its configuration on a schedule. When the platform cannot
+be reached, it goes on with the one it has for five minutes after the refresh
+was due. A request the cached configuration can serve waits two seconds at most
+for a newer one, and after a failure the next refresh is tried 30 seconds
+later. When the platform refuses the secret key, or answers for another
+deployment, that is no outage: every request is refused until a refresh
+succeeds.
 
 The SDK never prints except through `logger`. It warns when a request is
-refused (the detail stays out of the response body) and when usage could not
-be delivered.
+refused (the detail stays out of the response body), when usage could not be
+delivered, when your webhook code fails and when `fs.ready(app)` cannot compare
+your routes.
 
 ## Errors
 
@@ -478,11 +774,11 @@ export function isForgedOrAltered(error: unknown): boolean {
 | `missing_signature`           | 401    | The request carries no gateway signature.                                      |
 | `malformed_signature`         | 401    | A signature header is missing or cannot be decoded.                            |
 | `unknown_key_id`              | 401    | The request does not name this secret key, so it was not sent to this backend. |
-| `jwks_unavailable`            | 401    | The signing verification keys could not be loaded.                             |
+| `jwks_unavailable`            | 401    | The configuration could not be loaded.                                         |
 | `bad_signature`               | 401    | The signature or its certificate does not verify; `details.reason` says which. |
 | `body_hash_mismatch`          | 401    | The body is not the one the gateway signed, or could not be read.              |
 | `route_mismatch`              | 401    | The request is for another business or backend.                                |
-| `clock_skew`                  | 401    | The signed request timestamp is too far ahead of local clock time.             |
+| `clock_skew`                  | 401    | No longer returned; see `expired_signature`.                                   |
 | `expired_signature`           | 401    | The signature is over 60 seconds old, or its certificate expired.              |
 | `replayed_nonce`              | 401    | This exact request was already accepted, or the replay store failed.           |
 | `body_too_large`              | 413    | The body is over 10 MiB.                                                       |
@@ -499,11 +795,11 @@ export function isForgedOrAltered(error: unknown): boolean {
 | `permission_denied`           | 403    | The caller lacks a required permission.                                        |
 | `invalid_json`                | 400    | The request body is not the JSON the handler expected.                         |
 | `internal_error`              | 500    | The handler failed with an error that is not the SDK's own.                    |
-| `webhook_secrets_unavailable` | 503    | Platform webhook verification secrets could not be loaded.                     |
-| `webhook_secret_missing`      | 503    | No matching webhook verification secret is configured for this key id.         |
+| `webhook_secrets_unavailable` | 503    | No longer returned: webhooks need no signing secret.                           |
+| `webhook_secret_missing`      | 503    | No longer returned: webhooks need no signing secret.                           |
 | `method_not_allowed`          | 405    | A webhook delivery was not a `POST`.                                           |
 | `payload_too_large`           | 413    | A webhook body is over 1 MiB.                                                  |
-| `raw_body_unavailable`        | 400    | A webhook body could not be read as raw bytes.                                 |
+| `raw_body_unavailable`        | 400    | The request or webhook body was read before the SDK saw it.                    |
 | `invalid_envelope`            | 400    | A webhook body is not a valid event.                                           |
 | `business_mismatch`           | 401    | A webhook is for another business.                                             |
 | `store_unavailable`           | 503    | The webhook `nonceStore` failed, so the delivery is asked again later.         |
@@ -565,7 +861,7 @@ rt.authz.requirePermission(ctx, "widgets:write");
 ## Concurrency and deployment
 
 **Share one client.** Create it once at startup and pass it to every handler.
-It holds the configuration, the gateway's public keys and the replay cache.
+It holds the configuration and the replay cache.
 
 **Many replicas.** The client keeps nothing a replica cannot rebuild, so any
 replica can serve any request. Two things are per process unless you share
@@ -573,9 +869,9 @@ them:
 
 - **Replay protection.** Each signed request is accepted once. The default
   store remembers request ids in this process only, so a captured request
-  could be replayed once against each other replica within its five-minute
+  could be replayed once against each other replica within its 60-second
   window. Pass a `nonceStore` every replica shares. It must remember each id
-  for 605 seconds (two replay windows plus the clock-skew allowance); a
+  for 70 seconds (the window plus the clock-skew allowance on both sides); a
   shorter retention reopens a replay window. If the store fails, the request
   is refused, never waved through. `fs.replayProtection().mode` is then
   `ReplayMode.SHARED` instead of `ReplayMode.SINGLE_INSTANCE`.
@@ -592,7 +888,7 @@ them:
   export const sharedNonces: NonceStore = {
     // Resolves true for a replay: an id this or another replica already accepted.
     async checkAndRemember(id) {
-      const stored = await setIfAbsent(`fs:nonce:${id}`, 605); // SET key 1 NX EX 605
+      const stored = await setIfAbsent(`fs:nonce:${id}`, 70); // SET key 1 NX EX 70
       return !stored;
     },
   };
@@ -601,12 +897,32 @@ them:
 - **Webhook de-duplication.** Share a webhook `nonceStore` the same way, or
   make handlers safe to repeat.
 
+**Serverless and worker hosts.** Three things differ on a host that runs one
+invocation at a time and may freeze or discard the process between them:
+
+- **Replay protection must be shared.** Every cold start has an empty
+  in-process store, so pass a shared `nonceStore` as above.
+- **Usage reported after the response needs a keep-alive.** `await
+ctx.report()` before you return and it rides the response headers. For usage
+  reported later (a stream's meter, for one), give the adapter the host's
+  keep-alive hook: `waitUntil` on the Fetch adapter, which the Hono adapter
+  takes from the execution context by itself. Without it the host can freeze
+  before the report is delivered. Where the host has no such hook (AWS Lambda,
+  for one), `await fs.flush()` as the last step before you return: it waits
+  for usage still being delivered and leaves `fs` open for the next
+  invocation. `fs.flush({ timeoutMs })` bounds the wait (30 seconds by
+  default) and resolves `false` if deliveries were still in flight.
+- **Which entry points load.** The main entry, `/fetch`, `/hono` and
+  `/webhooks` import no Node.js module. The others need Node.js.
+
 **Probes and shutdown.**
 
 - Liveness: any route mounted before the middleware, such as `/healthz`.
 - Readiness: `await fs.ready(app)` loads the configuration, reconciles the
-  routes the app serves and reports the replica ready. `fs.health()` returns
-  the local health report.
+  routes the app serves and reports the replica ready. Express 5 hides
+  the path a router is mounted under, so an app with routes on one is not
+  compared: declare routes on the app with their full path if you want that.
+  `fs.health()` returns the local health report.
 - Shutdown: stop the HTTP server first, then `await fs.shutdown()`, which
   delivers buffered usage and reports the replica stopping.
 
@@ -616,7 +932,7 @@ The package follows [semantic versioning](https://semver.org). While it is
 below `1.0.0`, a minor release may break the API; every break is listed in
 [CHANGELOG.md](CHANGELOG.md). Pin an exact version or a patch range and
 upgrade deliberately. Fixes go to the newest minor release only. The package
-supports Node.js 22 and every newer release.
+supports Node.js 22.12 and every newer release.
 
 ## Contributing, security and license
 

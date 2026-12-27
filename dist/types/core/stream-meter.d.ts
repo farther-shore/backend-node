@@ -38,3 +38,11 @@ export declare function createMeterStream(report: ReportFn): MeterStreamFn;
 export declare function settleStreamMeter(ctx: {
     meterStream: MeterStreamFn;
 }): Promise<ReportResult | null>;
+/**
+ * Ends the request's stream meter without reporting, if one is still open:
+ * the handler failed before its response started, so the caller received
+ * nothing it added.
+ */
+export declare function discardStreamMeter(ctx: {
+    meterStream: MeterStreamFn;
+}): void;

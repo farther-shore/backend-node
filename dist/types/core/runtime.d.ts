@@ -4,10 +4,10 @@ import { RuntimeWebhookReceiver, type RuntimeWebhookOptions } from "./runtime-we
 import { type Logger } from "./logger.js";
 import { type EnvironmentSelector } from "./environment-selectors.js";
 import { type BackgroundUsageInput, type BackgroundUsageResult } from "./background-usage.js";
-import { type ResponseSink } from "./report.js";
+import { type ResponseHeaders } from "./report.js";
 import { type NonceStore } from "./nonceCache.js";
 import { type ReplayProtectionDiagnostic } from "./replay-protection.js";
-import { type SpawnFn } from "./tunnel.js";
+import type { SpawnFn } from "./tunnel.js";
 import { type FartherShoreRequestContext, type VerifyRequestInput } from "./verifyRequest.js";
 /**
  * The verifier's environment bound for a bootstrap. Core sends `accepts`
@@ -67,12 +67,24 @@ export type FartherShoreInitOptions = {
      */
     backend?: string;
     /**
-     * The single environment this process serves: `"production"`, a preview slug
-     * or id (e.g. `"pr-42"`), `environment.production()`, or
+     * The single environment this process serves: `"production"`, a preview's
+     * name (e.g. `"pr-42"`), slug or id, `environment.production()`, or
      * `environment.preview(name)`. Defaults to `FS_ENVIRONMENT` when set.
      * Wildcards and arrays are rejected.
      */
     environment?: string | EnvironmentSelector;
+    /**
+     * The path of this backend's origin, when it has one and your host passes it
+     * on: `"/api"` for a backend bound at `https://example.com/api`. The gateway
+     * signs the path your customer called, `/v1/widgets`, so the SDK removes this
+     * prefix from the path your app receives, `/api/v1/widgets`, before it checks
+     * the signature, recognises a webhook or compares routes. Leave it out when
+     * your host already removes the prefix.
+     *
+     * Write it as it appears in the URL: a character outside printable ASCII is
+     * refused, so percent-encode it (`"/caf%C3%A9"` for `/café`).
+     */
+    basePath?: string;
     /**
      * Optional shared store for replay protection across replicas. By default
      * each process remembers request ids in memory, and the signature's ~65 s
@@ -93,12 +105,24 @@ export type FartherShoreInitOptions = {
 };
 /**
  * Host-adapter seams for `verifyRequest`. An adapter that owns the outgoing
- * response (the Express middleware) supplies a {@link ResponseSink} so
+ * response (the Express middleware) supplies a {@link ResponseHeaders} so
  * `ctx.report()` can choose the zero-network in-band header transport while the
  * response is still open. Without one, reports take the post-stream channel.
  */
 export type VerifyRequestHostOptions = {
-    responseSink?: ResponseSink;
+    /**
+     * Lets usage reported before the response starts ride its headers, with no
+     * network call.
+     */
+    responseHeaders?: ResponseHeaders;
+    /**
+     * Your host's keep-alive hook: `ctx.waitUntil` on a worker, or a
+     * function that passes the promise to `after()` in a Next.js route handler.
+     * Usage reported after the response has started is delivered in the
+     * background; a host that freezes once it has answered would cut that
+     * delivery off, so the SDK hands it to this hook.
+     */
+    waitUntil?: (delivery: Promise<unknown>) => void;
 };
 export declare const SDK_VERSION: string;
 /**
@@ -110,6 +134,7 @@ export declare class FartherShore {
     /** Where the SDK writes its warnings (the `logger` option). */
     readonly logger: Logger;
     private readonly bootstrapClient;
+    private readonly basePath;
     private readonly fetchImpl;
     private readonly meteringEnabledOverride;
     private readonly secretKey;
@@ -125,6 +150,8 @@ export declare class FartherShore {
     private readonly shutdownManager;
     /** Background usage still being sent, retries included: `shutdown()` waits for it. */
     private readonly pendingReports;
+    /** Request usage still being delivered after its response: `flush()` waits for it. */
+    private readonly pendingDeliveries;
     /** Bounds the on-demand bootstrap refreshes an unknown route id can trigger. */
     private readonly routeRefreshLimiter;
     private keyId;
@@ -135,11 +162,11 @@ export declare class FartherShore {
     constructor(options?: FartherShoreInitOptions);
     /** Load the backend configuration and prepare request verification and metering. */
     ensureBootstrapped(): Promise<RuntimeBootstrapResponse>;
-    private refreshPinnedBootstrap;
     /**
      * Pin this process's immutable deployment identity on first bootstrap and
      * reject any refresh that attempts to change business, backend, environment,
      * or epoch (e.g. an environment deleted and recreated with the same slug).
+     * The bootstrap client runs it on every load, before storing the answer.
      */
     private pinOrVerifyIdentity;
     /**
@@ -147,6 +174,11 @@ export declare class FartherShore {
      * app serves with the routes you declared. It confirms pending routes that
      * this instance serves and reports differences. Startup can continue if
      * the comparison or its report fails.
+     *
+     * Express 5 hides the path a router is mounted under, so routes on one cannot
+     * be listed. Then nothing is reported as
+     * different: the routes that can be listed are still confirmed, the result's
+     * `inSync` is `false`, and one warning says the comparison was skipped.
      *
      * @param app The Express application. Omit it to load the backend
      *   configuration without checking routes.
@@ -158,9 +190,27 @@ export declare class FartherShore {
     /** Outbound report sink for `ready()` — secret-key-authed POSTs to core. */
     private buildReportSink;
     /**
+     * The path your customer called, for a path your app received: the same path
+     * without the `basePath` option's prefix. A custom adapter compares it with
+     * `WEBHOOK_PATH`. Pass `verifyRequest()` the path as received; it does this
+     * itself.
+     */
+    publicPath(path: string): string;
+    /**
      * Framework-neutral verification primitive. Fail-closed: throws a typed
      * FartherShoreError on any verification failure. Returns the verified context.
      */
+    /**
+     * Prove a request's signature from its headers alone, before its body is
+     * read: the certificate, the signature, its age and the key, with no call to
+     * the platform. Throws as `verifyRequest` does. It checks nothing about the
+     * body, so `verifyRequest` must still run once the body is read.
+     *
+     * The adapters call it for you. Call it from your own adapter before you
+     * buffer a body, so a sender without a valid signature cannot make you hold
+     * one.
+     */
+    proveSignature(input: Omit<VerifyRequestInput, "body">): Promise<void>;
     verifyRequest(input: VerifyRequestInput, options?: VerifyRequestHostOptions): Promise<FartherShoreRequestContext>;
     /**
      * Bind the ONE reporting verb to a verified context. Identity comes from the
@@ -241,7 +291,22 @@ export declare class FartherShore {
     health(): RuntimeHealthReport;
     private tunnelHealth;
     /**
-     * Wait for background usage still being sent, then run cleanup hooks in reverse
+     * Wait for usage still being delivered, and leave the runtime open, so it
+     * can be called after every request. Use it on a host that freezes or stops
+     * the process once a response is sent and has no keep-alive hook to pass as
+     * `waitUntil`.
+     *
+     * @param options `timeoutMs`: how long to wait, 30 seconds by default.
+     * @returns `false` when deliveries were still in flight at the timeout;
+     *   they carry on regardless.
+     */
+    flush(options?: {
+        timeoutMs?: number;
+    }): Promise<boolean>;
+    /** Resolves once no usage is being delivered. One delivery can start another. */
+    private delivered;
+    /**
+     * Wait for usage still being delivered, then run cleanup hooks in reverse
      * registration order and report that the backend is stopping.
      */
     shutdown(): Promise<void>;

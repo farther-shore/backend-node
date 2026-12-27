@@ -106,6 +106,8 @@ export type PersonaClientContext = {
     personas: Map<string, PersonaDefinition>;
     /** The dev mode the service runs in (always `simulated`). */
     mode: DevMode;
+    /** The service's `basePath`; it is removed from a path before signing it. */
+    basePath?: string;
     /** fetch used by `.fetch()`; defaults to global fetch for real app listeners. */
     fetchImpl?: typeof fetch;
 };

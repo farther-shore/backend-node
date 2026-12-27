@@ -12,6 +12,10 @@ export type ExpressRequestLike = {
     /** Raw body bytes if captured by an upstream raw parser. */
     rawBody?: Buffer | Uint8Array;
     body?: unknown;
+    /** Node's `readableEnded`: true once the request stream was read to its end. */
+    readableEnded?: boolean;
+    /** Node's `readableDidRead`: true once anything read the request stream. */
+    readableDidRead?: boolean;
     fartherShore?: FartherShoreRequestContext;
     [Symbol.asyncIterator]?: () => AsyncIterator<Uint8Array>;
 };
@@ -24,6 +28,8 @@ export type ExpressResponseLike = {
      * meter that is still open once the response closes.
      */
     on?(event: "close", listener: () => void): unknown;
+    /** Node's `ServerResponse.removeHeader`. */
+    removeHeader?(name: string): unknown;
     /**
      * Node's `ServerResponse.headersSent`. This is what makes the reporting verb's
      * transport choice AUTOMATIC: while it is false the measurement rides signed

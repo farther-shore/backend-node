@@ -13,8 +13,8 @@ export type BootstrapClientOptions = {
     /** Minimum seconds between refreshes regardless of server hint. */
     minRefreshSeconds?: number;
     /**
-     * Maximum age for cached bootstrap authorization metadata during transient
-     * refresh failures. Defaults to 5 minutes.
+     * How long past its due refresh the cached authorization metadata may be
+     * used while refreshing keeps failing. Defaults to 5 minutes.
      */
     maxStaleSeconds?: number;
 };
@@ -30,15 +30,27 @@ export declare class BootstrapClient {
     private readonly now;
     private readonly minRefreshSeconds;
     private readonly maxStaleMs;
+    private readonly checkIdentity;
     private cached;
     private fetchedAt;
     private refreshAfterMs;
+    private nextBriefRefreshAt;
+    /**
+     * The platform refused the key, or answered for another deployment, since the
+     * last load that succeeded: nothing is served until one does.
+     */
+    private refused;
     private inflight;
     constructor(options: BootstrapClientOptions);
-    /** Cached config when fresh; otherwise refreshes. */
+    /** The cached configuration, refreshed first when that is due. */
     get(): Promise<RuntimeBootstrapResponse>;
-    /** Force a network refresh (single-flight). */
+    /**
+     * Force a network refresh (single-flight) with the full deadline. A failure
+     * falls back to a cached configuration that is still usable.
+     */
     refresh(): Promise<RuntimeBootstrapResponse>;
+    /** The one load in flight, started now when there is none. */
+    private load;
     /** Last cached value without triggering a refresh (null until bootstrapped). */
     peek(): RuntimeBootstrapResponse | null;
     /**
@@ -48,7 +60,9 @@ export declare class BootstrapClient {
      */
     ageSeconds(): number | null;
     private isStale;
-    private isHardStale;
-    private cachedOrThrowOnHardStale;
+    /** Whether a request may be served from the cached configuration. */
+    private isUsable;
+    /** The loaded configuration, or the cached one while it is usable. */
+    private configOf;
     private doBootstrap;
 }

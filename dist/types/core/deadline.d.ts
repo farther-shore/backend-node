@@ -1,12 +1,13 @@
-import { FartherShoreError } from "./errors.js";
 /**
  * Per-operation deadlines. Verification-path calls are tighter than reporting
  * calls: JWKS sits in front of every inbound request, while a metering flush is
  * a background economic report that is retried anyway.
  */
 export declare const DEADLINE_MS: {
-    /** Boot-blocking; generous because it runs once and gates startup. */
+    /** Nothing to fall back on, or a route or environment nobody knows yet. */
     readonly bootstrap: 10000;
+    /** A customer's request waits, and the cached configuration can serve it. */
+    readonly bootstrapRefresh: 2000;
     /** On the inbound verification path — must not hold a request open. */
     readonly jwks: 5000;
     /** Signing-secret lookup on the webhook receipt path. */
@@ -52,12 +53,6 @@ export type DeadlineOptions = {
     timeoutMs?: number;
 };
 /**
- * Compose the SDK deadline for `operation` with an optional caller signal.
- * Either aborting aborts the fetch, so host cancellation still works and the
- * SDK can never outlive its own timeout.
- */
-export declare function deadlineSignal(operation: DeadlineOperation, options?: DeadlineOptions): AbortSignal;
-/**
  * `fetch` with a mandatory deadline. Every outbound SDK call goes through here;
  * the CI guard (`fetch-timeouts:check:backend-sdk`) fails the build on a raw
  * `fetch(` added anywhere else in the package.
@@ -67,6 +62,11 @@ export declare function deadlineSignal(operation: DeadlineOperation, options?: D
  * aborted. A caller-driven abort propagates unchanged.
  */
 export declare function fetchWithDeadline(fetchImpl: typeof fetch, input: string, init: RequestInit, operation: DeadlineOperation, options?: DeadlineOptions): Promise<Response>;
+/**
+ * Waits for `work` no longer than the operation's deadline, for a caller that
+ * joined work started with a longer one. The work itself goes on.
+ */
+export declare function withinDeadline<T>(work: Promise<T>, operation: DeadlineOperation): Promise<T>;
 /**
  * Read a response body as text, cancelling the stream once `limit` bytes have
  * arrived. Returns the decoded text; throws {@link ResponseTooLargeError} when
@@ -78,5 +78,3 @@ export declare function readBoundedText(response: Response, limit?: number): Pro
  * valid JSON raises the underlying SyntaxError for the caller to classify.
  */
 export declare function readBoundedJson<T>(response: Response, limit?: number): Promise<T>;
-/** Wrap a deadline failure in the SDK's typed error with a stable code. */
-export declare function deadlineError(operation: DeadlineOperation, cause: unknown): FartherShoreError;

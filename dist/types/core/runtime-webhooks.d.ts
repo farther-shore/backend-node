@@ -1,10 +1,12 @@
 import { type CreateWebhookHandlerOptions, type WebhookHandleInput } from "../webhooks/index.js";
 import { type RuntimeEnvironmentAccepts, type RuntimeEnvironmentLabel } from "../runtime-types.js";
+import type { Logger } from "./logger.js";
+import type { EnvironmentNames } from "./environment-selectors.js";
 /** Event handlers for `fs.webhooks`. Deliveries are verified against this
  * runtime's secret key; business and environment are then checked against
- * what the key's bootstrap allows.
+ * what the key's bootstrap allows. Failures go to the runtime's `logger`.
  */
-export type RuntimeWebhookOptions = Omit<CreateWebhookHandlerOptions, "on" | "secretKey"> & {
+export type RuntimeWebhookOptions = Omit<CreateWebhookHandlerOptions, "on" | "secretKey" | "logger"> & {
     on?: CreateWebhookHandlerOptions["on"];
 };
 /**
@@ -21,8 +23,9 @@ export declare class RuntimeWebhookReceiver {
     get maxBodyBytes(): number;
     constructor(options: RuntimeWebhookOptions, deps: {
         secretKey: string;
-        /** Whether the runtime's `environments` limit covers the environment. */
-        serves?: (label: Pick<RuntimeEnvironmentLabel, "id" | "slug">) => boolean;
+        logger?: Logger;
+        /** Whether the runtime's `environment` limit covers the environment. */
+        serves?: (label: EnvironmentNames, environments: readonly EnvironmentNames[]) => boolean;
         authorization: (environmentId: string | null) => Promise<{
             scope?: string;
             environments: RuntimeEnvironmentLabel[];

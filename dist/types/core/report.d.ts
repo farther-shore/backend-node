@@ -68,8 +68,11 @@ export type Measurement = {
 };
 /** Version of the `measurements` payload lane (additive over `rawDimsUnits`). */
 export declare const MEASUREMENTS_VERSION = 1;
-/** The transport seam a host adapter supplies for the in-band lane. */
-export type ResponseSink = {
+/**
+ * How a host adapter lets usage ride the response headers: whether the
+ * response head is still open, and how to set headers on it.
+ */
+export type ResponseHeaders = {
     /** True while headers can still be stamped onto the outgoing response. */
     canStampHeaders(): boolean;
     /** Notify when the response finishes, so pending analytics can warn once.
@@ -103,7 +106,13 @@ export type ReportChannels = {
         path: string;
     };
     /** Host-supplied response seam; absent ⇒ the post-stream lane is used. */
-    responseSink?: ResponseSink;
+    responseHeaders?: ResponseHeaders;
+    /**
+     * The host's keep-alive hook. A delivery that outlives the response is
+     * handed to it, so a host that freezes once it has answered (an edge or
+     * serverless function) lets the delivery finish first.
+     */
+    waitUntil?: (delivery: Promise<unknown>) => void;
 };
 /**
  * `report()` accepts one measurement or an ARRAY of measurements. The array

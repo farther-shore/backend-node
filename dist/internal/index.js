@@ -165,6 +165,7 @@ var PRODUCT_COST_ID_DOMAIN = "farthershore:product-cost-id:v1\n";
 var MAX_USAGE_MEASUREMENTS = 50;
 
 // src/core/errors.ts
+var SDK_ERROR_BRAND = /* @__PURE__ */ Symbol.for("@farthershore/backend.FartherShoreError");
 var FartherShoreError = class extends Error {
   code;
   /** The HTTP status to answer with, or `null` for a non-HTTP code. */
@@ -199,6 +200,7 @@ var FartherShoreError = class extends Error {
     if (options.details !== void 0) {
       this.details = options.details;
     }
+    Object.defineProperty(this, SDK_ERROR_BRAND, { value: true });
   }
 };
 var PUBLIC_ERROR_CODES = new Set(
@@ -828,9 +830,11 @@ function compareKeys(a, b) {
 var MEASUREMENTS_VERSION = 1;
 var KEY_RE = /^[a-z0-9_]{1,64}$/;
 var DIMENSION_VALUE_RE = /^[\w.:-]{1,128}$/;
+var noop = () => {
+};
 var REPORTER_TRANSITIONS = {
   open: { stamp: "stamped", enqueue: "post_stream_pending", finish: "open" },
-  stamped: { stamp: "stamped", finish: "stamped" },
+  stamped: { stamp: "stamped", finish: "stamped", discard: "open" },
   post_stream_pending: { flush: "finalized", finish: "post_stream_pending" },
   finalized: { finish: "finalized" }
 };
@@ -853,7 +857,7 @@ function createReportFn(channels) {
   const hasStamped = () => stampedMeasurements.length > 0 || stampedUnits !== void 0;
   let inBandTail = Promise.resolve();
   let pendingPostStreamBatch = null;
-  channels.responseSink?.onFinish?.(() => {
+  channels.responseHeaders?.onFinish?.(() => {
     if (!hasStamped()) {
       const abandonedEvents = stampedEvents.length;
       const abandonedCosts = stampedCosts.length;
@@ -875,6 +879,11 @@ function createReportFn(channels) {
     }
     transition("finish");
   });
+  const keepAlive = (delivery) => {
+    const waitUntil = channels.waitUntil;
+    if (!waitUntil) return;
+    safeWarn(() => waitUntil(delivery.then(noop, noop)));
+  };
   const deliverPostStream = async (reported, units) => {
     if (pendingPostStreamBatch) {
       checkMeasurementCount(
@@ -941,11 +950,12 @@ function createReportFn(channels) {
       }, 0);
     });
     pendingPostStreamBatch = batch;
+    keepAlive(batch.flush);
     return batch.flush;
   };
   const tryInBand = (reported, units) => {
     const run = inBandTail.then(async () => {
-      const sink = channels.responseSink;
+      const sink = channels.responseHeaders;
       if (!sink || !channels.request || !sink.canStampHeaders()) return null;
       if (phase === "post_stream_pending" || phase === "finalized") return null;
       if (stampedMeasurements.length > 0 && reported.some(
@@ -1011,7 +1021,7 @@ function createReportFn(channels) {
   const stampAnalytics = async (payload, kind) => {
     try {
       const headers = await channels.computeHeaders(payload);
-      const sink = channels.responseSink;
+      const sink = channels.responseHeaders;
       if (!sink?.canStampHeaders() || Object.keys(headers).length === 0) {
         throw new Error("headers unavailable");
       }
@@ -1031,7 +1041,7 @@ function createReportFn(channels) {
     void event.catch(() => void 0);
     const run = inBandTail.then(async () => {
       const prepared = await event;
-      const sink = channels.responseSink;
+      const sink = channels.responseHeaders;
       if (!sink || !channels.request || !sink.canStampHeaders() || phase === "post_stream_pending" || phase === "finalized") {
         throw new ProductEventError(
           ProductEventErrorCode.INVALID_BATCH,
@@ -1078,7 +1088,7 @@ function createReportFn(channels) {
         costsVersion: PRODUCT_COSTS_VERSION,
         costs: next
       });
-      const sink = channels.responseSink;
+      const sink = channels.responseHeaders;
       if (!sink || !channels.request || !sink.canStampHeaders() || phase === "post_stream_pending" || phase === "finalized") {
         throw new ProductCostError(
           ProductCostErrorCode.INVALID_BATCH,
@@ -1110,8 +1120,17 @@ function createReportFn(channels) {
     );
     return run;
   };
+  DISCARDS.set(report, () => {
+    stampedMeasurements = [];
+    stampedUnits = void 0;
+    stampedEvents = [];
+    stampedCosts = [];
+    transition("discard");
+  });
   return Object.assign(report, { track, cost });
 }
+var REGISTRY = /* @__PURE__ */ Symbol.for("@farthershore/backend.stampedUsageDiscards");
+var DISCARDS = globalThis[REGISTRY] ??= /* @__PURE__ */ new WeakMap();
 function postStreamFailure(result) {
   const failure = {
     ok: false,
@@ -1285,7 +1304,8 @@ var HTTP_HEADER_NAMES = {
   authorization: "authorization",
   contentLength: "content-length",
   contentType: "content-type",
-  retryAfter: "retry-after"
+  retryAfter: "retry-after",
+  transferEncoding: "transfer-encoding"
 };
 var JSON_CONTENT_TYPE = "application/json";
 var BEARER_PREFIX = "Bearer ";
@@ -1293,8 +1313,10 @@ var MAX_BODY_BYTES2 = 10 * 1024 * 1024;
 
 // src/core/deadline.ts
 var DEADLINE_MS = {
-  /** Boot-blocking; generous because it runs once and gates startup. */
+  /** Nothing to fall back on, or a route or environment nobody knows yet. */
   bootstrap: 1e4,
+  /** A customer's request waits, and the cached configuration can serve it. */
+  bootstrapRefresh: 2e3,
   /** On the inbound verification path — must not hold a request open. */
   jwks: 5e3,
   /** Signing-secret lookup on the webhook receipt path. */

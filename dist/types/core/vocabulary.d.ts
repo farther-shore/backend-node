@@ -182,6 +182,38 @@ export declare const WebhookClaimState: {
 /** One of the {@link WebhookClaimState} values. @category Webhooks */
 export type WebhookClaimState = (typeof WebhookClaimState)[keyof typeof WebhookClaimState];
 /**
+ * The precise reason a signed request was refused, in a refusal's
+ * `details.reason`. It is present only when it says more than the error code:
+ * a certificate this release cannot trust arrives as `bad_signature`, an
+ * expired one as `expired_signature`, and a request signed for a different
+ * secret key as `unknown_key_id`.
+ *
+ * @example
+ * ```ts
+ * import {
+ *   FartherShoreError,
+ *   SignatureRefusalReason,
+ * } from "@farthershore/backend";
+ *
+ * export function needsUpgrade(error: unknown): boolean {
+ *   return (
+ *     error instanceof FartherShoreError &&
+ *     error.details?.reason === SignatureRefusalReason.UNKNOWN_PLATFORM_ROOT
+ *   );
+ * }
+ * ```
+ *
+ * @category Errors
+ */
+export declare const SignatureRefusalReason: {
+    readonly CERTIFICATE_INVALID: "certificate_invalid";
+    readonly UNKNOWN_PLATFORM_ROOT: "unknown_platform_root";
+    readonly CERTIFICATE_EXPIRED: "certificate_expired";
+    readonly KEY_NOT_AUTHORIZED: "key_not_authorized";
+};
+/** One of the {@link SignatureRefusalReason} values. @category Errors */
+export type SignatureRefusalReason = (typeof SignatureRefusalReason)[keyof typeof SignatureRefusalReason];
+/**
  * Why a webhook signature was not accepted.
  *
  * @category Webhooks

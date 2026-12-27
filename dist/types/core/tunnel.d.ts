@@ -1,5 +1,4 @@
 import type { EventEmitter } from "node:events";
-import type { JitterStrategy } from "./backoff.js";
 /** A line emitter — the subset of a child stdio stream we consume. */
 type StdioStream = Pick<EventEmitter, "on">;
 /**
@@ -56,7 +55,7 @@ export type CloudflaredSupervisorOptions = {
     /** Backoff ceiling. */
     maxBackoffMs?: number;
     /** Jitter strategy for restart backoff. Defaults to `equal`. */
-    backoffJitter?: JitterStrategy;
+    backoffJitter?: "none" | "equal" | "full";
     /** Injectable uniform random in [0, 1) for jitter. Defaults to `Math.random`. */
     random?: () => number;
     /** Grace window before SIGTERM escalates to SIGKILL. Defaults to 5000ms. */

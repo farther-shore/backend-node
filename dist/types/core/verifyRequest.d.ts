@@ -154,6 +154,11 @@ export type VerifyRequestDeps = {
      */
     environmentSelector?: EnvironmentSelector;
     /**
+     * Whether the platform resolved {@link environmentSelector} to the one
+     * environment in {@link environmentAccepts}, so its name is not compared.
+     */
+    environmentResolved?: boolean;
+    /**
      * Set of route ids this backend serves (from bootstrap). When provided AND
      * the signed route-id is non-empty, the signed route must be a member —
      * otherwise `route_unknown` (403), after one forced {@link refreshRouteSet}.
@@ -173,7 +178,8 @@ export type VerifyRequestDeps = {
      * after the Ed25519 signature has verified, and only through
      * {@link routeRefreshLimiter}. Returning `null` (or throwing) leaves the
      * cached set in force — a refresh failure must never turn a KNOWN route into
-     * a rejection.
+     * a rejection. Throwing a {@link FartherShoreError} says there is no cached
+     * set to serve from any more, and refuses the request with that error.
      */
     refreshRouteSet?: RouteSetRefresher;
     /**
@@ -191,8 +197,13 @@ export type VerifyRequestDeps = {
  * Forces one bootstrap refresh and reports the fresh route set + policy version.
  * `null` means "could not refresh" — never "no routes". Refresh may update
  * routes for the pinned instance but never widens its backend identity.
+ *
+ * `servable` says the request can be served from the cached set, so it should
+ * not be held long for a newer one.
  */
-export type RouteSetRefresher = () => Promise<{
+export type RouteSetRefresher = (request: {
+    servable: boolean;
+}) => Promise<{
     environments?: readonly RuntimeEnvironmentLabel[];
     knownRouteIds: ReadonlySet<string>;
     policyVersion?: string;
@@ -201,6 +212,22 @@ export type RouteSetRefresher = () => Promise<{
 export type RouteRefreshGate = {
     tryAcquire(key: string): boolean;
 };
+/** What the signature check needs from this process. */
+type SignatureDeps = Pick<VerifyRequestDeps, "keyId" | "roots" | "nowSeconds" | "businessId">;
+/**
+ * Prove a request's signature from its headers alone: the certificate, the
+ * signature, its age and the key, with no body and no call to the platform.
+ * An adapter calls it before reading the body, so a sender without a valid
+ * signature cannot make it buffer one. It does not check the body, the route
+ * or the environment, and does not consume the request id: `verifyRequest`
+ * must still run, with the body.
+ *
+ * @throws {FartherShoreError} As `verifyRequest` does for a missing,
+ *   malformed, expired or wrong signature.
+ *
+ * @category Auth
+ */
+export declare function proveSignature(input: Omit<VerifyRequestInput, "body">, deps: SignatureDeps): Promise<void>;
 /**
  * Verifies that a request was signed by the gateway and has not been changed
  * or replayed, and returns the verified context. Every failure throws; there
@@ -283,3 +310,4 @@ export declare function verifyRequest(input: VerifyRequestInput, deps: VerifyReq
  * including requests without a signed consumer context.
  */
 export declare function assertEnvironmentAccepted(accepts: RuntimeEnvironmentAccepts | undefined, signedContext: Pick<FartherShoreSignedContext, "environmentId"> | null | undefined): void;
+export {};

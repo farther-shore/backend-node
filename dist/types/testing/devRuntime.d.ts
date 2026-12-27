@@ -57,6 +57,12 @@ export type CreateDevRuntimeOptions = {
     appFetch?: typeof fetch;
     /** Reuse a fixed key set (cross-process). Defaults to a fresh ephemeral set. */
     keys?: DevSignerKeys;
+    /**
+     * The path your app is served under, as the `basePath` option of
+     * `initFromEnv()`. Personas then sign the path without it, as the gateway
+     * does, for the prefixed URL you send the request to.
+     */
+    basePath?: string;
     /** Where the runtime writes its warnings. Defaults to `console.warn`. */
     logger?: Logger;
     /**

@@ -8,7 +8,7 @@
  * a SHARED store (Redis/Memcached/Cloudflare KV/Durable Object) — inject one via
  * `FartherShoreInitOptions.nonceStore`. `checkAndRemember` may be async so a
  * network-backed store can be awaited. (Time-bounding still caps the exposure
- * to the signature's ~300s validity window regardless of the store.)
+ * to the signature's ~65s validity window regardless of the store.)
  */
 export interface NonceStore {
     checkAndRemember(id: string): boolean | Promise<boolean>;

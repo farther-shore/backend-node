@@ -1,5 +1,5 @@
 import { type ReportChannels, type ReportFn } from "../core/report.js";
-export { rawDimsUnitsOf, type ReportChannels, type ResponseSink, type ReportFn, } from "../core/report.js";
+export { rawDimsUnitsOf, type ReportChannels, type ResponseHeaders, type ReportFn, } from "../core/report.js";
 /**
  * The bound `report()` verb for harnesses. Typed as `report()` alone: `track`
  * and `cost` are not delivered, so their types are stripped from the

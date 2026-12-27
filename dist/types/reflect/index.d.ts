@@ -3,7 +3,11 @@ import type { ReflectedRoute } from "./route-canon.js";
 export interface ReflectResult {
     /** The routes your app serves, deduplicated, with canonical paths. */
     routes: ReflectedRoute[];
-    /** Count of sub-mounted routes that couldn't be reflected (Express-5 mount). */
+    /**
+     * Count of routes that couldn't be reflected: those on a mounted router whose
+     * path Express hides, one for each mounted app (its routes are out of reach),
+     * and those whose path is a pattern or a list instead of a string.
+     */
     unreflectable: number;
 }
 /** Options for {@link reflectRoutes}. */
@@ -17,8 +21,9 @@ export interface ReflectOptions {
  *
  * In Express 5, routes on a router mounted under a sub-path cannot be listed
  * with a correct path. They are skipped and counted in `unreflectable` rather
- * than reported with a wrong path. Top-level routes, and Express 4 sub-routers,
- * are listed fully.
+ * than reported with a wrong path. The same goes for an app mounted on another
+ * app and for a path that is a pattern or a list. Other top-level routes, and
+ * Express 4 sub-routers, are listed fully.
  *
  * @param app Your Express app (Express 4 or 5). Anything else yields no routes.
  * @param _opts Reserved; currently ignored.

@@ -170,6 +170,7 @@ export declare const HTTP_HEADER_NAMES: {
     readonly contentLength: "content-length";
     readonly contentType: "content-type";
     readonly retryAfter: "retry-after";
+    readonly transferEncoding: "transfer-encoding";
 };
 /** The content type of every JSON body the SDK sends. */
 export declare const JSON_CONTENT_TYPE = "application/json";

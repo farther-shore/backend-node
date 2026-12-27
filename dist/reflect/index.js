@@ -19850,13 +19850,6 @@ var SUBSCRIBER_RESOURCES = {
    */
   SERVICE_ACCOUNT: "service_account",
   /**
-   * Evolution ChangeSet (FAR-718). A subscriber-org proposes, reviews, and
-   * applies controlled changes to their tenancy. OWNER + ADMIN get all six
-   * verbs; MEMBER/VIEWER get NOTHING (change_set:read is EXCLUDED from the
-   * member bundle — see `MEMBER_READ_EXCLUDED_RESOURCES`).
-   */
-  CHANGE_SET: "change_set",
-  /**
    * Communication release — the portal-plane in-app Notification inbox.
    * BUNDLE-ONLY (mirrors the builder plane): present in the role bundles,
    * absent from contracts `SUBJECT_VERBS`. `read` (list + mark-read + set the
@@ -19892,14 +19885,6 @@ var SUBSCRIBER_SERVICE_ACCOUNT_VERBS = [
   "rotate",
   "revoke"
 ];
-var SUBSCRIBER_CHANGE_SET_VERBS = [
-  "read",
-  "propose",
-  "approve",
-  "apply",
-  "rollback",
-  "cancel"
-];
 var SUBSCRIBER_NOTIFICATION_VERBS = ["read", "manage"];
 var SUBSCRIBER_USAGE_LIMIT_VERBS = [
   "read",
@@ -19915,13 +19900,11 @@ var SUBSCRIBER_VERBS_BY_RESOURCE = {
   [SUBSCRIBER_RESOURCES.TEAM]: SUBSCRIBER_TEAM_VERBS,
   [SUBSCRIBER_RESOURCES.AUDIT_LOG]: SUBSCRIBER_AUDIT_LOG_VERBS,
   [SUBSCRIBER_RESOURCES.SERVICE_ACCOUNT]: SUBSCRIBER_SERVICE_ACCOUNT_VERBS,
-  [SUBSCRIBER_RESOURCES.CHANGE_SET]: SUBSCRIBER_CHANGE_SET_VERBS,
   [SUBSCRIBER_RESOURCES.NOTIFICATION]: SUBSCRIBER_NOTIFICATION_VERBS,
   [SUBSCRIBER_RESOURCES.USAGE_LIMIT]: SUBSCRIBER_USAGE_LIMIT_VERBS
 };
 var SUBSCRIBER_TOTAL_VERB_COUNT = Object.values(SUBSCRIBER_VERBS_BY_RESOURCE).reduce((sum, verbs) => sum + verbs.length, 0);
 var MEMBER_READ_EXCLUDED_RESOURCES = [
-  SUBSCRIBER_RESOURCES.CHANGE_SET,
   SUBSCRIBER_RESOURCES.SERVICE_ACCOUNT
 ];
 var SUBSCRIBER_ALL_READ_VERBS = Object.entries(SUBSCRIBER_VERBS_BY_RESOURCE).filter(([, verbs]) => verbs.includes("read")).filter(([resource]) => !MEMBER_READ_EXCLUDED_RESOURCES.includes(resource)).map(([resource]) => ({ resource, verb: "read" }));
@@ -20707,6 +20690,7 @@ var VALID_METHODS = /* @__PURE__ */ new Set([
   "DELETE",
   "OPTIONS"
 ]);
+var MOUNTED_APP = "mounted_app";
 function methodsOf(route) {
   const out = /* @__PURE__ */ new Set();
   if (route.methods) {
@@ -20733,6 +20717,20 @@ function prefixFromRegexp(re) {
   if (s.startsWith("/")) return s;
   return `/${s}`;
 }
+function countRoutes(stack) {
+  let count = 0;
+  for (const layer of stack) {
+    if (layer.route) count += 1;
+    else count += hiddenIn(layer);
+  }
+  return count;
+}
+function hiddenIn(layer) {
+  if (layer.name === MOUNTED_APP) return 1;
+  if (Array.isArray(layer.handle?.stack))
+    return countRoutes(layer.handle.stack);
+  return 0;
+}
 function walk(stack, prefix, out, counters) {
   for (const layer of stack) {
     if (layer.route && typeof layer.route.path === "string") {
@@ -20740,12 +20738,12 @@ function walk(stack, prefix, out, counters) {
       for (const method of methodsOf(layer.route)) {
         out.push({ method, path });
       }
+    } else if (layer.route || layer.name === MOUNTED_APP) {
+      counters.unreflectable += 1;
     } else if (layer.handle?.stack && Array.isArray(layer.handle.stack)) {
       const sub = prefixFromRegexp(layer.regexp);
       if (sub === void 0 && layer.name === "router") {
-        counters.unreflectable += layer.handle.stack.filter(
-          (l) => l.route
-        ).length;
+        counters.unreflectable += countRoutes(layer.handle.stack);
         continue;
       }
       walk(layer.handle.stack, `${prefix}${sub ?? ""}`, out, counters);

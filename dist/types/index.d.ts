@@ -1,7 +1,7 @@
 import { FartherShore, type FartherShoreInitOptions } from "./core/runtime.js";
 import { createExpressHandler, type ExpressMiddleware, type MiddlewareOptions } from "./adapters/express.js";
 import { type PermissionCarrier } from "./core/permissions.js";
-export { BACKEND_ENV, BackgroundUsageStopReason, CredentialKind, ENVIRONMENT_ENV, EnvironmentKind, ErrorCode, MemberVia, ReplayMode, SECRET_KEY_ENV, SubjectKind, Transport, WEBHOOK_PATH, WebhookClaimState, WebhookEventType, WebhookOutcome, WebhookVerificationReason, statusForCode, type HttpErrorCode, type NonHttpErrorCode, } from "./core/vocabulary.js";
+export { BACKEND_ENV, BackgroundUsageStopReason, CredentialKind, ENVIRONMENT_ENV, EnvironmentKind, ErrorCode, MemberVia, ReplayMode, SECRET_KEY_ENV, SignatureRefusalReason, SubjectKind, Transport, WEBHOOK_PATH, WebhookClaimState, WebhookEventType, WebhookOutcome, WebhookVerificationReason, statusForCode, type HttpErrorCode, type NonHttpErrorCode, } from "./core/vocabulary.js";
 export type { Logger } from "./core/logger.js";
 export type { MeterStreamFn, StreamMeter } from "./core/stream-meter.js";
 export { FartherShore } from "./core/runtime.js";
@@ -11,7 +11,8 @@ export { environment, type EnvironmentSelector, } from "./core/environment-selec
 export { FartherShoreError, isFartherShoreError, type PublicErrorCode, FartherShorePermissionError, type FartherShoreErrorOptions, } from "./core/errors.js";
 export { verifyRequest, type VerifyRequestInput, type VerifyRequestDeps, type FartherShoreContext, type FartherShoreRequestContext, type HeadersLike, } from "./core/verifyRequest.js";
 export { MEASUREMENTS_VERSION } from "./core/report.js";
-export type { ReportInput, MeasurementReportInput, UnitsReportInput, UnitsConsumed, ReportResult, Measurement, MeasurementValues, MeasurementDimensions, } from "./core/report.js";
+export type { ReportInput, MeasurementReportInput, UnitsReportInput, UnitsConsumed, ReportResult, Measurement, MeasurementValues, MeasurementDimensions, ResponseHeaders, } from "./core/report.js";
+export type { VerifyRequestHostOptions } from "./core/runtime.js";
 export type { BackgroundUsageInput, BackgroundUsageResult, } from "./core/background-usage.js";
 export { decodeContextClaims, principalFromContextClaims, } from "./core/verifyContext.js";
 export type { FartherShoreSignedContext, ConsumerPrincipal, } from "./core/verifyContext.js";
@@ -22,7 +23,7 @@ export { type ReplayProtectionDiagnostic } from "./core/replay-protection.js";
 export { BootstrapClient, type BootstrapClientOptions, } from "./core/bootstrap.js";
 export { buildHealthReport, reportHealth, type HealthSnapshot, type HealthStatus, type HeartbeatOptions, } from "./core/health.js";
 export { ShutdownManager, type ShutdownHook } from "./core/shutdown.js";
-export { CloudflaredSupervisor, nodeSpawn, REDACTED_TOKEN, type SpawnFn, type SpawnedTunnelProcess, type CloudflaredSupervisorOptions, type TunnelState, type TunnelStatus, } from "./core/tunnel.js";
+export type { CloudflaredSupervisor, SpawnFn, SpawnedTunnelProcess, CloudflaredSupervisorOptions, TunnelState, TunnelStatus, } from "./core/tunnel.js";
 export type { FartherShoreTunnelOptions } from "./core/runtime.js";
 export { createExpressMiddleware, createExpressHandler, type ExpressMiddleware, type ExpressRequestLike, type ExpressResponseLike, type ExpressNext, type HandlerOptions, type MiddlewareOptions, type VerifiedExpressHandler, type VerifiedPrincipalContext, } from "./adapters/express.js";
 export { SECRET_KEY_PREFIXES, SECRET_KEY_OPERATIONS, RUNTIME_HEADER_NAMES, REQUEST_SIGNING_HEADER_NAMES, WEBHOOK_SIGNING_HEADER_NAMES, SIGNATURE_WINDOW_SECONDS, SIGNATURE_CLOCK_SKEW_SECONDS, EMPTY_BODY_SHA256, STREAMING_EXEMPT_BODY_HASH, MAX_BODY_BYTES, type RuntimeErrorCode, type SecretKeyOperation, type SecretKeyKind, type CanonicalSigningInput, type PlatformRootKey, type WebhookSigningInputV2, type RuntimeEnvironmentLabel, type RuntimeRequestEnvironment, type RuntimeBootstrapResponse, type RuntimeEnvironmentAccepts, type RuntimeHealthReport, type TransportMode, RUNTIME_ERROR_CODE_TO_ERROR_CODE, runtimeErrorToErrorCode, type LimitDescriptor, type RuntimeMappedErrorCode, } from "./runtime-types.js";

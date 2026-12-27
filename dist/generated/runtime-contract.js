@@ -1,5 +1,3 @@
-import { createRequire as __createRequire } from "node:module";const require=__createRequire(import.meta.url);
-
 // src/core/vocabulary.ts
 var ErrorCode = {
   // Refusals of a request (body `{ "error": "<code>" }`).

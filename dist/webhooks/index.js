@@ -1,5 +1,3 @@
-import { createRequire as __createRequire } from "node:module";const require=__createRequire(import.meta.url);
-
 // src/core/vocabulary.ts
 var ErrorCode = {
   // Refusals of a request (body `{ "error": "<code>" }`).
@@ -283,7 +281,8 @@ var HTTP_HEADER_NAMES = {
   authorization: "authorization",
   contentLength: "content-length",
   contentType: "content-type",
-  retryAfter: "retry-after"
+  retryAfter: "retry-after",
+  transferEncoding: "transfer-encoding"
 };
 var JSON_CONTENT_TYPE = "application/json";
 var MAX_BODY_BYTES = 10 * 1024 * 1024;
@@ -318,6 +317,7 @@ var WEBHOOK_SIGNATURE_HEADER = WEBHOOK_HEADER_NAMES.signature;
 var WEBHOOK_EVENT_HEADER = WEBHOOK_HEADER_NAMES.event;
 
 // src/core/errors.ts
+var SDK_ERROR_BRAND = /* @__PURE__ */ Symbol.for("@farthershore/backend.FartherShoreError");
 var FartherShoreError = class extends Error {
   code;
   /** The HTTP status to answer with, or `null` for a non-HTTP code. */
@@ -352,6 +352,7 @@ var FartherShoreError = class extends Error {
     if (options.details !== void 0) {
       this.details = options.details;
     }
+    Object.defineProperty(this, SDK_ERROR_BRAND, { value: true });
   }
 };
 function invalidConfiguration(message) {
@@ -364,6 +365,32 @@ function isFartherShoreError(error) {
   if (!(error instanceof FartherShoreError)) return false;
   const code = error.code;
   return typeof code === "string" && PUBLIC_ERROR_CODES.has(code);
+}
+
+// src/core/logger.ts
+var consoleLogger = {
+  warn(message, fields) {
+    if (fields === void 0) {
+      console.warn(message);
+      return;
+    }
+    console.warn("%s", message, fields);
+  }
+};
+
+// src/core/safe-warn.ts
+function safeWarn(emit) {
+  try {
+    const result = emit();
+    if (isThenable(result)) {
+      Promise.resolve(result).catch(() => {
+      });
+    }
+  } catch {
+  }
+}
+function isThenable(value) {
+  return (typeof value === "object" || typeof value === "function") && value !== null && typeof value.then === "function";
 }
 
 // ../contracts/dist/runtime.js
@@ -797,7 +824,7 @@ async function verifyWebhookFor(input, ownKeyId, roots) {
     recomputedBodyHash: bodyHash,
     ownKeyId,
     roots,
-    now: Math.floor((input.now ?? Date.now)() / 1e3)
+    now: (input.now ?? Date.now)() / 1e3
   });
   if (!result.ok) {
     return refusal(
@@ -824,10 +851,7 @@ function envelopeClaims(body) {
 }
 function certificateKidOf(certificate) {
   try {
-    const text = Buffer.from(
-      certificate.split(".")[0] ?? "",
-      "base64url"
-    ).toString("utf8");
+    const text = base64UrlText(certificate.split(".")[0] ?? "");
     return /^kid:(.*)$/m.exec(text)?.[1] ?? "";
   } catch {
     return "";
@@ -857,6 +881,10 @@ function statusBodyFor(outcome) {
       return { ok: true, kind: outcome.kind, id: outcome.id };
   }
 }
+function errorText(error) {
+  if (error instanceof Error) return error.message;
+  return String(error);
+}
 function jsonResponse(body, status) {
   return new Response(JSON.stringify(body), {
     status,
@@ -864,7 +892,7 @@ function jsonResponse(body, status) {
   });
 }
 function bodySize(body) {
-  if (typeof body === "string") return Buffer.byteLength(body, "utf8");
+  if (typeof body === "string") return new TextEncoder().encode(body).length;
   return body.byteLength;
 }
 function bodyText(body) {
@@ -924,6 +952,7 @@ function createWebhookHandler(options) {
   const now = options.now ?? (() => Date.now());
   const store = options.nonceStore;
   const maxBodyBytes = options.maxBodyBytes ?? WEBHOOK_MAX_BODY_BYTES;
+  const logger = options.logger ?? consoleLogger;
   const runObserver = (fn, arg) => {
     if (!fn) return;
     try {
@@ -987,6 +1016,11 @@ function createWebhookHandler(options) {
     }
     const type = envelope.type;
     const id = envelope.id;
+    const warnFailed = (what, error) => safeWarn(
+      () => logger.warn(
+        `[farthershore] webhook ${id} (${type}): ${what} failed: ${errorText(error)}`
+      )
+    );
     const delivery = {
       webhookId: id,
       signedAt: new Date(verified.timestamp * 1e3)
@@ -1007,7 +1041,8 @@ function createWebhookHandler(options) {
       let claim;
       try {
         claim = await store.claim(id);
-      } catch {
+      } catch (error) {
+        warnFailed("nonceStore.claim", error);
         return { status: 503, kind: ErrorCode.STORE_UNAVAILABLE, id, type };
       }
       if (claim.outcome === WebhookClaimState.PROCESSED) {
@@ -1025,13 +1060,15 @@ function createWebhookHandler(options) {
       if (!store || token === void 0) return;
       try {
         await store.settle(id, token, outcome);
-      } catch {
+      } catch (error) {
+        warnFailed("nonceStore.settle", error);
       }
     };
     if (!isWebhookEventType(type)) {
       try {
         await options.onUnknown?.({ id, type, body: parsed });
-      } catch {
+      } catch (error) {
+        warnFailed("onUnknown", error);
       }
       await settle(WebhookSettlement.PROCESSED);
       return { status: 200, kind: WebhookOutcome.UNKNOWN_TYPE, id, type };
@@ -1055,6 +1092,7 @@ function createWebhookHandler(options) {
       );
     } catch (error) {
       await settle(WebhookSettlement.RELEASE);
+      warnFailed("handler", error);
       return { status: 500, kind: ErrorCode.HANDLER_ERROR, id, type, error };
     }
     await settle(WebhookSettlement.PROCESSED);
@@ -1243,6 +1281,13 @@ var DATA_FIELD_TYPES = {
     removedAt: DataFieldKind.STRING
   }
 };
+function base64UrlText(value) {
+  const base64 = value.replaceAll("-", "+").replaceAll("_", "/");
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+  return new TextDecoder().decode(bytes);
+}
 export {
   DATA_FIELD_TYPES,
   DataFieldKind,

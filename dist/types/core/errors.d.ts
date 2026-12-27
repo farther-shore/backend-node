@@ -70,6 +70,12 @@ export declare class FartherShoreError<Code extends string = ErrorCode> extends 
     constructor(code: Code, message: string, options?: FartherShoreErrorOptions);
 }
 /**
+ * Whether a caught value is an SDK error raised by ANY entry point's bundle,
+ * not only this one's. For the handler wrappers, which answer what a route
+ * handler threw; `isFartherShoreError` stays the public, same-bundle guard.
+ */
+export declare function isSdkErrorFromAnyBundle(error: unknown): error is FartherShoreError<string>;
+/**
  * Thrown when the caller lacks a required permission. Its code is
  * `permission_denied` and its status `403`. `fs.handler()` turns it into
  * `403 { error: "permission_denied" }`.

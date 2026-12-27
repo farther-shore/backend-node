@@ -1,6 +1,7 @@
 import { WEBHOOK_EVENT_HEADER, WEBHOOK_EVENT_NAMES, WEBHOOK_ID_HEADER, WEBHOOK_SIGNATURE_HEADER, WEBHOOK_TIMESTAMP_HEADER, type VerifyWebhookInput, type WebhookEnvelope, type WebhookEventData, type WebhookEventName, type WebhookVerifyResult } from "./types.js";
 import { isFartherShoreError } from "../core/errors.js";
 import { ErrorCode, WebhookClaimState, WebhookEventType, WebhookOutcome, WebhookVerificationReason } from "../core/vocabulary.js";
+import { type Logger } from "../core/logger.js";
 import { type PlatformRootKey } from "../runtime-types.js";
 export { ErrorCode, isFartherShoreError, WEBHOOK_EVENT_HEADER, WEBHOOK_EVENT_NAMES, WEBHOOK_ID_HEADER, WEBHOOK_SIGNATURE_HEADER, WEBHOOK_TIMESTAMP_HEADER, WebhookClaimState, WebhookEventType, WebhookOutcome, WebhookVerificationReason, };
 export type { VerifyWebhookInput, WebhookEnvelope, WebhookEventData, WebhookEventName, WebhookVerifyResult, };
@@ -206,6 +207,12 @@ export interface CreateWebhookHandlerOptions {
      * is verified, so an unauthenticated caller cannot exhaust memory.
      */
     maxBodyBytes?: number;
+    /**
+     * Where a failure of your handler, `onUnknown` or `nonceStore` is written,
+     * with the delivery id, the event type and the error's message. Defaults to
+     * one `console.warn` line each.
+     */
+    logger?: Logger;
     /** Override for tests; defaults to `Date.now`. */
     now?: () => number;
 }
