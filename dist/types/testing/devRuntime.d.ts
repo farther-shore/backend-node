@@ -76,6 +76,14 @@ export type DevRuntime = {
     fs: FartherShoreDevInstance;
     asPersona(name: string): PersonaRequest;
     usage: DevUsageSink;
+    /**
+     * The analytics events your code sent with `ctx.track()` and `fs.track()`,
+     * as they arrived, each with its customer. An event is sent in the
+     * background, so `await rt.fs.flush()` before you read the list:
+     * `expect(rt.tracked).toMatchObject([{ name: "report.exported",
+     * properties: { format: "pdf" } }])`.
+     */
+    tracked: readonly TrackedEvent[];
     trace: DevTraceSink;
     gateway: DevGateway;
     keys: DevSignerKeys;
@@ -144,6 +152,26 @@ export type DevRuntime = {
  * @category Testing
  */
 export declare function createDevRuntime(options: CreateDevRuntimeOptions): DevRuntime;
+/**
+ * An analytics event the dev runtime saw your code track.
+ *
+ * @category Testing
+ */
+export type TrackedEvent = {
+    /**
+     * The event's own id: derived from its name, its customer and `dedupeKey`
+     * when you passed one.
+     */
+    id: string;
+    name: string;
+    /** Milliseconds since 1970, when you passed `at`. */
+    at?: number;
+    properties?: Record<string, string | number | boolean>;
+    /** The customer the event is about. */
+    subscriberId: string;
+    /** The request that tracked it, for `ctx.track()`. */
+    requestId?: string;
+};
 /** Options for {@link createLocalDevRuntime}. Every field is optional. */
 export type LocalDevRuntimeOptions = {
     /** Limits the runtime to one exact environment, as `initFromEnv()` does. */

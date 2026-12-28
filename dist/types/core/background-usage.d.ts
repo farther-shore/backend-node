@@ -50,4 +50,6 @@ export type BackgroundUsageEvent = {
     measurement?: Measurement;
 };
 /** Validates, signs and sends one report. Malformed usage throws. */
-export declare function reportBackgroundUsage(input: BackgroundUsageInput, secretKey: string, options: UsageDeliveryOptions): Promise<BackgroundUsageResult>;
+export declare function reportBackgroundUsage(input: BackgroundUsageInput, secretKey: string, options: UsageDeliveryOptions, onWarn?: (message: string) => void): Promise<BackgroundUsageResult>;
+/** The report carries the secret key, so it never leaves in the clear. */
+export declare function reportAddress(value: unknown, caller?: string): string;

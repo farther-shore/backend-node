@@ -106,8 +106,7 @@ function statusForCode(code) {
 var SECRET_KEY_ENV = "FS_SECRET_KEY";
 var WEBHOOK_PATH = "/_fs/webhooks";
 var PRODUCT_EVENT_LIMITS = {
-  inBandCount: 20,
-  inBandBytes: 8 * 1024,
+  reportCount: 20,
   batchCount: 500,
   batchBytes: 256 * 1024,
   nameChars: 64,
@@ -360,6 +359,7 @@ var RESERVED_KEYS = new Set(
 );
 
 // src/core/report.ts
+var LONE_SURROGATE_RE = new RegExp("\\p{Cs}", "u");
 var REGISTRY = /* @__PURE__ */ Symbol.for("@farthershore/backend.stampedUsageDiscards");
 var DISCARDS = globalThis[REGISTRY] ??= /* @__PURE__ */ new WeakMap();
 function discardStampedUsage(report) {
@@ -585,9 +585,13 @@ function createFetchHandler(fs, optionsOrHandler, maybeHandler) {
   }
   const callback = handler;
   return async (request, host = {}) => {
+    let keepAlive = options;
+    if (host.waitUntil) keepAlive = host;
     const verified = await verifyFetchRequest(fs, request, {
       ...options,
-      waitUntil: host.waitUntil ?? options.waitUntil
+      // Called on its owner: a worker's execution context refuses a
+      // `waitUntil` that was copied off it.
+      waitUntil: (work) => keepAlive.waitUntil?.(work)
     });
     if (verified.response) return verified.response;
     let response;
@@ -632,7 +636,9 @@ async function verifyFetchRequest(fs, request, options) {
     const hostOptions = {
       responseHeaders: bag.sink
     };
-    if (options.waitUntil) hostOptions.waitUntil = options.waitUntil;
+    if (options.waitUntil) {
+      hostOptions.waitUntil = (work) => options.waitUntil?.(work);
+    }
     ctx = await fs.verifyRequest(
       {
         method: request.method,

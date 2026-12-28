@@ -6,6 +6,12 @@ export type { UnitsConsumed } from "./units-consumed.js";
 export type MeasurementValues = Record<string, number>;
 /** Catalog selectors the measurement was produced under, keyed by dimension. */
 export type MeasurementDimensions = Record<string, string>;
+/**
+ * Extra text about a measurement, for analytics only: break usage down or
+ * filter it by these in analytics. Names need no declaration. They never
+ * affect what the call costs or whether it is allowed.
+ */
+export type MeasurementProperties = Record<string, string | boolean>;
 /** One measurement report, optionally with what the call consumed. */
 export type MeasurementReportInput = {
     /**
@@ -20,6 +26,15 @@ export type MeasurementReportInput = {
     /** Catalog selectors, e.g. `{ model: "acme-4", cache_status: "hit" }`. */
     dims?: MeasurementDimensions;
     /**
+     * Analytics-only text, e.g. `{ region: "eu", cached: true }`. Up to
+     * {@link MAX_MEASUREMENT_PROPERTIES} per measurement; a name is lowercase
+     * letters, digits and `_`, a value is a boolean or up to 64 bytes of text
+     * on one line.
+     * A property that does not fit is left out with a warning; the usage is
+     * still reported.
+     */
+    properties?: MeasurementProperties;
+    /**
      * What the call consumed of the business usage unit, for an offering whose
      * cost is reported: exact decimal strings keyed by unit (`usd`, or the
      * credit unit's key), e.g. `{ credits: "12.5" }`. Numbers are refused so no
@@ -33,6 +48,7 @@ export type UnitsReportInput = {
     meter?: undefined;
     values?: undefined;
     dims?: undefined;
+    properties?: undefined;
 };
 /** The complete argument surface of the verb. */
 export type ReportInput = MeasurementReportInput | UnitsReportInput;
@@ -65,7 +81,14 @@ export type Measurement = {
     meter: string;
     values: MeasurementValues;
     dims?: MeasurementDimensions;
+    properties?: MeasurementProperties;
 };
+/** The most analytics properties one measurement carries. */
+export declare const MAX_MEASUREMENT_PROPERTIES = 3;
+/** The most analytics properties one tracked event carries. */
+export declare const MAX_EVENT_PROPERTIES = 8;
+/** The longest property text value, in UTF-8 bytes. */
+export declare const MAX_PROPERTY_VALUE_BYTES = 64;
 /** Version of the `measurements` payload lane (additive over `rawDimsUnits`). */
 export declare const MEASUREMENTS_VERSION = 1;
 /**

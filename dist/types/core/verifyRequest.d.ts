@@ -1,3 +1,4 @@
+import type { TrackFn } from "../product-events.js";
 import { type PlatformRootKey, type RuntimeEnvironmentAccepts, type RuntimeEnvironmentLabel, type RuntimeRequestEnvironment } from "../runtime-types.js";
 import { type MeterStreamFn } from "./stream-meter.js";
 import { type EnvironmentSelector } from "./environment-selectors.js";
@@ -93,6 +94,37 @@ export type FartherShoreRequestContext = {
      * throws an error naming the fix rather than dropping the measurement.
      */
     report: ReportFn;
+    /**
+     * Record that something happened for this request's customer, for
+     * analytics. It is never billed, needs no declaration in your business, and
+     * can never fail the request: what cannot be recorded is left out, and a
+     * warning in your logs says why.
+     *
+     * The SDK sends the event to Farther Shore in the background. Your response
+     * never waits for it. On a host that freezes your code once it has answered,
+     * pass the host's `waitUntil` to the adapter, or `await fs.flush()` in a
+     * `finally` before the handler returns. For work no request caused, use
+     * `fs.track()`.
+     *
+     * @example Record an export, and what describes it
+     * ```ts
+     * import express from "express";
+     * import { initFromEnv } from "@farthershore/backend";
+     *
+     * const app = express();
+     * const fs = initFromEnv();
+     * app.use(fs.middleware());
+     *
+     * app.post(
+     *   "/v1/reports/export",
+     *   fs.handler(async (ctx, req, res) => {
+     *     await ctx.track("report.exported", { format: "pdf", pages: 12 });
+     *     res.json({ ok: true });
+     *   }),
+     * );
+     * ```
+     */
+    track: TrackFn;
     /**
      * The meter for a response produced over time: `add()` usage as output is
      * produced, then `end()` (or `abort()` when the stream stops early). It

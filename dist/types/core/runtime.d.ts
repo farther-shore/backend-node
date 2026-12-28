@@ -4,6 +4,7 @@ import { RuntimeWebhookReceiver, type RuntimeWebhookOptions } from "./runtime-we
 import { type Logger } from "./logger.js";
 import { type EnvironmentSelector } from "./environment-selectors.js";
 import { type BackgroundUsageInput, type BackgroundUsageResult } from "./background-usage.js";
+import { type EventProperties } from "../product-event-factory.js";
 import { type ResponseHeaders } from "./report.js";
 import { type NonceStore } from "./nonceCache.js";
 import { type ReplayProtectionDiagnostic } from "./replay-protection.js";
@@ -104,6 +105,29 @@ export type FartherShoreInitOptions = {
     logger?: Logger;
 };
 /**
+ * An analytics event with no request behind it, for `fs.track()`.
+ *
+ * @category Analytics
+ */
+export type TrackInput = {
+    /** The customer: `ctx.signedContext.subscriberId` of one of their requests. */
+    subscriberId: string;
+    /** Where to send it: `ctx.reportUrl` of one of the customer's requests. */
+    reportUrl: string;
+    /** What happened, in lowercase words joined by dots: `export.finished`. */
+    name: string;
+    /** Up to 8 values that describe it: text, numbers and booleans. */
+    properties?: EventProperties;
+    /** When it happened, if not now: a Date, or milliseconds since 1970. */
+    at?: Date | number;
+    /**
+     * The same on every retry: the same name and key for the same customer
+     * records the event once. An empty key is no key. With a key, pass `at`
+     * too, so a retry on a later day is not counted again on that day.
+     */
+    dedupeKey?: string;
+};
+/**
  * Host-adapter seams for `verifyRequest`. An adapter that owns the outgoing
  * response (the Express middleware) supplies a {@link ResponseHeaders} so
  * `ctx.report()` can choose the zero-network in-band header transport while the
@@ -116,11 +140,12 @@ export type VerifyRequestHostOptions = {
      */
     responseHeaders?: ResponseHeaders;
     /**
-     * Your host's keep-alive hook: `ctx.waitUntil` on a worker, or a
-     * function that passes the promise to `after()` in a Next.js route handler.
-     * Usage reported after the response has started is delivered in the
-     * background; a host that freezes once it has answered would cut that
-     * delivery off, so the SDK hands it to this hook.
+     * Your host's keep-alive hook: `(work) => ctx.waitUntil(work)` on a worker,
+     * or a function that passes the promise to `after()` in a Next.js route
+     * handler.
+     * Usage reported after the response has started, and every tracked event,
+     * are delivered in the background; a host that freezes once it has answered
+     * would cut that delivery off, so the SDK hands it to this hook.
      */
     waitUntil?: (delivery: Promise<unknown>) => void;
 };
@@ -150,7 +175,7 @@ export declare class FartherShore {
     private readonly shutdownManager;
     /** Background usage still being sent, retries included: `shutdown()` waits for it. */
     private readonly pendingReports;
-    /** Request usage still being delivered after its response: `flush()` waits for it. */
+    /** Request usage and events still being delivered: `flush()` waits for them. */
     private readonly pendingDeliveries;
     /** Bounds the on-demand bootstrap refreshes an unknown route id can trigger. */
     private readonly routeRefreshLimiter;
@@ -281,6 +306,58 @@ export declare class FartherShore {
      */
     reportBackgroundUsage(input: BackgroundUsageInput): Promise<BackgroundUsageResult>;
     /**
+     * Records an analytics event that no request caused: a nightly job
+     * finished, a sandbox started, an import failed. Inside a request, use
+     * `ctx.track()`, which needs no customer or address.
+     *
+     * Events are analytics only. They are never billed and need no declaration
+     * in your business. This never throws and never rejects: an event that
+     * cannot be recorded is dropped, and a warning in your logs says why.
+     *
+     * Save `ctx.signedContext.subscriberId` and `ctx.reportUrl` from one of the
+     * customer's requests, as for `reportBackgroundUsage()`.
+     *
+     * @param input The customer, the address, the event's name and what
+     *   describes it. `properties` holds up to 8 values: text of up to 64
+     *   bytes on one line, numbers and booleans, under names of lowercase
+     *   letters, digits and `_`. Pass a `dedupeKey` that is the same on every retry: the same
+     *   name and key for the same customer records the event once. With a key,
+     *   also pass `at`, the time it happened, so a retry on a later day is not
+     *   counted again on that day.
+     *
+     * @example Record that a nightly export finished
+     * ```ts
+     * import { initFromEnv } from "@farthershore/backend";
+     *
+     * const fs = initFromEnv();
+     *
+     * type Export = {
+     *   id: string;
+     *   subscriberId: string;
+     *   reportUrl: string;
+     *   rows: number;
+     *   finishedAt: Date;
+     * };
+     *
+     * export async function exportFinished(job: Export): Promise<void> {
+     *   await fs.track({
+     *     subscriberId: job.subscriberId,
+     *     reportUrl: job.reportUrl,
+     *     name: "export.finished",
+     *     properties: { format: "csv", rows: job.rows },
+     *     at: job.finishedAt,
+     *     dedupeKey: job.id,
+     *   });
+     * }
+     * ```
+     */
+    track(input: TrackInput): Promise<void>;
+    /**
+     * Sends events on their own call. Events are not metering: the platform
+     * decides whether to keep them, and its refusal is the one warning.
+     */
+    private sendEvents;
+    /**
      * How far replay protection actually reaches — `"shared"` (enforced across
      * every replica) or `"single-instance"` (this process only). Deployment
      * diagnostic: log it at boot, or assert on it in a smoke test, so the mode is
@@ -291,10 +368,17 @@ export declare class FartherShore {
     health(): RuntimeHealthReport;
     private tunnelHealth;
     /**
-     * Wait for usage still being delivered, and leave the runtime open, so it
-     * can be called after every request. Use it on a host that freezes or stops
-     * the process once a response is sent and has no keep-alive hook to pass as
-     * `waitUntil`.
+     * Wait for usage and tracked events still being delivered, and leave the
+     * runtime open, so it can be called after every request. Use it on a host
+     * that freezes or stops the process once a response is sent and has no
+     * keep-alive hook to pass as `waitUntil`: `await` it in a `finally` before
+     * your handler returns, so a handler that fails still delivers what it
+     * tracked.
+     *
+     * It waits for what was being delivered when it was called, and for
+     * nothing started later: a handler that tracks and then flushes never waits
+     * on another request. It does not wait for a response to finish either, so
+     * it is safe to await inside a handler.
      *
      * @param options `timeoutMs`: how long to wait, 30 seconds by default.
      * @returns `false` when deliveries were still in flight at the timeout;
@@ -303,11 +387,12 @@ export declare class FartherShore {
     flush(options?: {
         timeoutMs?: number;
     }): Promise<boolean>;
-    /** Resolves once no usage is being delivered. One delivery can start another. */
-    private delivered;
+    /** Resolves once what is being delivered now has been. */
+    private inFlight;
     /**
-     * Wait for usage still being delivered, then run cleanup hooks in reverse
-     * registration order and report that the backend is stopping.
+     * Wait until nothing at all is being delivered, usage or tracked events,
+     * then run cleanup hooks in reverse registration order and report that the
+     * backend is stopping.
      */
     shutdown(): Promise<void>;
     /** Register a cleanup function to run during graceful shutdown. */

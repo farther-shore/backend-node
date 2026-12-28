@@ -28,6 +28,8 @@ export type ResponseMeteringUsagePayload = {
         meter: string;
         values: Record<string, number>;
         dims?: Record<string, string>;
+        /** Analytics-only text; never rated. */
+        properties?: Record<string, string | boolean>;
     }[];
     measureContext?: Record<string, unknown>;
     /**

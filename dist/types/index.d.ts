@@ -11,7 +11,7 @@ export { environment, type EnvironmentSelector, } from "./core/environment-selec
 export { FartherShoreError, isFartherShoreError, type PublicErrorCode, FartherShorePermissionError, type FartherShoreErrorOptions, } from "./core/errors.js";
 export { verifyRequest, type VerifyRequestInput, type VerifyRequestDeps, type FartherShoreContext, type FartherShoreRequestContext, type HeadersLike, } from "./core/verifyRequest.js";
 export { MEASUREMENTS_VERSION } from "./core/report.js";
-export type { ReportInput, MeasurementReportInput, UnitsReportInput, UnitsConsumed, ReportResult, Measurement, MeasurementValues, MeasurementDimensions, ResponseHeaders, } from "./core/report.js";
+export type { ReportInput, MeasurementReportInput, UnitsReportInput, UnitsConsumed, ReportResult, Measurement, MeasurementValues, MeasurementDimensions, MeasurementProperties, ResponseHeaders, } from "./core/report.js";
 export type { VerifyRequestHostOptions } from "./core/runtime.js";
 export type { BackgroundUsageInput, BackgroundUsageResult, } from "./core/background-usage.js";
 export { decodeContextClaims, principalFromContextClaims, } from "./core/verifyContext.js";
@@ -156,3 +156,5 @@ export declare const fartherShore: {
  * @category Server
  */
 export declare function initFromEnv(options?: FartherShoreInitOptions): FartherShoreInstance;
+export type { EventProperties, TrackFn, TrackOptions, } from "./product-events.js";
+export type { TrackInput } from "./core/runtime.js";

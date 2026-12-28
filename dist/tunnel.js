@@ -31377,6 +31377,7 @@ var AGENT_HTTP_ROUTE_BINDINGS = [
   business("GET", "/businesses/{businessId}/analytics/retention", "listBusinessAnalyticsRetention", "analytics.retention.read"),
   business("PUT", "/businesses/{businessId}/analytics/retention/{table}", "setBusinessAnalyticsRetention", "analytics.retention.update"),
   business("DELETE", "/businesses/{businessId}/analytics/retention/{table}", "resetBusinessAnalyticsRetention", "analytics.retention.update"),
+  business("GET", "/businesses/{businessId}/analytics/fields", "listBusinessAnalyticsFields", "analytics.catalog"),
   business("GET", "/businesses/{businessId}/analytics/catalog", "getBusinessAnalyticsCatalog", "analytics.catalog"),
   business("GET", "/businesses/{businessId}/analytics/catalog/{kind}/{name}", "getBusinessAnalyticsCatalogEntry", "analytics.catalog"),
   business("GET", "/businesses/{businessId}/auth-provider-connections", "listAuthProviderConnections", "auth_provider_connection.read"),
@@ -34395,8 +34396,7 @@ var batchProductCostSchema = reportedProductCostSchema.safeExtend({
 // ../contracts/dist/product-event-schema.js
 var PRODUCT_EVENTS_VERSION = 1;
 var PRODUCT_EVENT_LIMITS = {
-  inBandCount: 20,
-  inBandBytes: 8 * 1024,
+  reportCount: 20,
   batchCount: 500,
   batchBytes: 256 * 1024,
   nameChars: 64,
@@ -34435,10 +34435,15 @@ var reportedProductEventSchema = external_exports.object({
   at: external_exports.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).optional(),
   properties: productEventPropertiesSchema.optional()
 }).strict();
-var inBandProductEventsSchema = external_exports.array(reportedProductEventSchema).max(PRODUCT_EVENT_LIMITS.inBandCount).refine((events) => bytes2(events) <= PRODUCT_EVENT_LIMITS.inBandBytes);
-var inBandProductEventsEnvelopeSchema = external_exports.object({
+var reportIdentifier = external_exports.string().max(200).regex(/\S/);
+var productEventsReportSchema = external_exports.object({
   eventsVersion: external_exports.literal(PRODUCT_EVENTS_VERSION),
-  events: inBandProductEventsSchema
+  /** The customer, as the verified request context names them. */
+  subscriberId: reportIdentifier.refine((id2) => !id2.includes("/")),
+  /** The request the events happened in, if any. */
+  requestId: reportIdentifier.optional(),
+  /** Up to 20 on one call. */
+  events: external_exports.array(reportedProductEventSchema).min(1).max(PRODUCT_EVENT_LIMITS.reportCount)
 }).strict();
 
 // ../contracts/dist/product-events.js

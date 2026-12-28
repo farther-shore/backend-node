@@ -9,9 +9,9 @@ import { type AdapterOptions, type Refusal } from "./internal/shared.js";
 export type FetchHost = {
     /**
      * Keeps the invocation alive for work that finishes after the response is
-     * returned. Usage reported after your handler returns is delivered through
-     * it; without it, a host that freezes once it has answered can drop that
-     * report.
+     * returned. Every tracked event, and usage reported after your handler
+     * returns, is delivered through it. Without it, a host that freezes once it
+     * has answered can drop them.
      */
     waitUntil?: (promise: Promise<unknown>) => void;
 };
@@ -38,8 +38,10 @@ export type FetchHandler = (request: Request, host?: FetchHost) => Promise<Respo
  *
  * The wrapper verifies the request without consuming it, so your handler still
  * calls `request.json()`. The request it hands you has no `x-fs-*` headers.
- * Usage you report (and await) before returning rides the response headers;
- * usage reported later is delivered through `waitUntil`. A streamed response
+ * Usage you report (and await) before returning rides the response headers.
+ * Every tracked event, and usage reported after your handler returns, is
+ * delivered through `waitUntil`. Without it, a host that freezes once it has
+ * answered can drop them. A streamed response
  * whose meter is still open is settled when the stream ends or the caller
  * disconnects. It also answers platform webhooks on `/_fs/webhooks`.
  *

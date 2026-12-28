@@ -141,8 +141,7 @@ var WebhookEventType = {
 var SECRET_KEY_ENV = "FS_SECRET_KEY";
 var WEBHOOK_PATH = "/_fs/webhooks";
 var PRODUCT_EVENT_LIMITS = {
-  inBandCount: 20,
-  inBandBytes: 8 * 1024,
+  reportCount: 20,
   batchCount: 500,
   batchBytes: 256 * 1024,
   nameChars: 64,
@@ -597,6 +596,7 @@ var RESERVED_KEYS = new Set(
 );
 
 // src/core/report.ts
+var LONE_SURROGATE_RE = new RegExp("\\p{Cs}", "u");
 var REGISTRY = /* @__PURE__ */ Symbol.for("@farthershore/backend.stampedUsageDiscards");
 var DISCARDS = globalThis[REGISTRY] ??= /* @__PURE__ */ new WeakMap();
 function discardStampedUsage(report) {

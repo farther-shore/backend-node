@@ -6,6 +6,22 @@ versions may include breaking changes.
 
 ## [Unreleased]
 
+## [0.36.0] - 2026-12-28
+
+- `ctx.track(name, properties, options)` records an analytics event for the request's customer: `await ctx.track("report.exported", { format: "pdf", pages: 12 })`. Events are never billed and need no declaration. It never throws: what cannot be recorded is left out and a warning says why.
+- The SDK sends the event to Farther Shore in the background. Your response never waits for it, and nothing about the response changes it: the event is sent whether or not the request reports usage, when the handler fails, and when the caller has gone away. The usage a failed handler reported is dropped, as before.
+- `fs.track({ subscriberId, reportUrl, name, properties, at, dedupeKey })` records an event that no request caused, such as a finished job. Save `ctx.signedContext.subscriberId` and `ctx.reportUrl` from the customer's request for it.
+- A `dedupeKey` is the customer's own: the same name and key for the same customer records the event once, and two customers can use the same key. An empty key is no key. With a key, also pass `at`, the time the event happened, so a retry on a later day is not counted again on that day. `at` is a `Date`, or milliseconds since 1970.
+- `fs.flush()` and `fs.shutdown()` wait for every tracked event, awaited or not. On a host that freezes your code once it has answered, pass its `waitUntil` to the adapter or `await fs.flush()` in a `finally` before you return, so a handler that throws still delivers its events: each event is handed to `waitUntil` as `track()` is called.
+- `fs.flush()` waits for what was being delivered when it was called, and for nothing started later, so it can be awaited inside a handler without waiting on other requests. It waited until nothing at all was in flight, which under steady traffic could last until its timeout. `fs.shutdown()` still waits until nothing is in flight.
+- A name printed in a warning, the event's or a property's, is in double quotes, on one line, and cut to its first 64 characters.
+- `rt.tracked` in `@farthershore/backend/testing` lists each event your code sent once, with its `subscriberId` and, for `ctx.track()`, its `requestId`. `await rt.fs.flush()` before reading it.
+- `EventProperties`, `TrackOptions`, `TrackFn` and `TrackInput` are exported types.
+- `report()` takes `properties`: up to three text or boolean values per measurement, stored for analytics and never rated. `fs.reportBackgroundUsage()` takes them too. They need a `meter` and `values`: a report of units only does not accept them, and from JavaScript it is still counted and a warning says its properties were left out.
+- Usage reported after a response names its customer, route and plan, and when it was reported, so it appears in analytics on the right day and plan even when it is retried.
+- `createFetchHandler` and `verifyFetchRequest` call the host's `waitUntil` on the execution context they were given, so `handle(request, ctx)` works on a worker. They called a copy of it, which a worker refuses: usage reported after the response lost its keep-alive, and nothing was logged.
+- A delivery the platform refuses is logged as `the platform returned HTTP <status> <code>`, with the platform's own error code when it gives one. It read `metering endpoint returned <status>`, followed by the code and the platform's message.
+
 ## [0.35.0] - 2026-12-25
 
 - Adapters for Fastify (`@farthershore/backend/fastify`), Koa (`/koa`), Hono (`/hono`), a bare `node:http` server (`/node`) and any `Request`/`Response` host such as a Next.js route handler or a worker (`/fetch`). Each framework is an optional peer dependency. Every adapter passes the same conformance cases against the real framework, Express 4 and 5 included.

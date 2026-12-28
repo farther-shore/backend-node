@@ -414,6 +414,11 @@ export type RuntimeBootstrapResponse = {
 export type RuntimePostStreamUsageEvent = {
     requestId: string;
     subscriptionId: string;
+    /** The request's customer, route and plan, and when it was reported, for analytics. */
+    subscriberId?: string;
+    routeId?: string;
+    compiledPlanId?: string;
+    occurredAt?: string;
     nonce: string;
     meters: Record<string, number>;
     /** What the request consumed of the business usage unit (decimal strings). */
@@ -426,6 +431,8 @@ export type RuntimePostStreamUsageEvent = {
         meter: string;
         values: Record<string, number>;
         dims?: Record<string, string>;
+        /** Analytics-only text; never rated. */
+        properties?: Record<string, string | boolean>;
     }[];
 };
 export type RuntimeHealthReport = {

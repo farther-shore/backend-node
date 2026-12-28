@@ -11,6 +11,18 @@ function safeWarn(emit) {
   } catch {
   }
 }
+var MAX_NAME_CHARS = 64;
+var UNPRINTED = /[\u007f-\u009f\u2028\u2029]/g;
+function quoted(name) {
+  let text = String(name);
+  if (text.length > MAX_NAME_CHARS) {
+    text = `${text.slice(0, MAX_NAME_CHARS)}\u2026`;
+  }
+  return JSON.stringify(text).replace(
+    UNPRINTED,
+    (character) => `\\u${character.charCodeAt(0).toString(16).padStart(4, "0")}`
+  );
+}
 function isThenable(value) {
   return (typeof value === "object" || typeof value === "function") && value !== null && typeof value.then === "function";
 }
@@ -110,10 +122,8 @@ var Transport = {
   POST_STREAM: "post_stream"
 };
 var SECRET_KEY_ENV = "FS_SECRET_KEY";
-var PRODUCT_EVENTS_VERSION = 1;
 var PRODUCT_EVENT_LIMITS = {
-  inBandCount: 20,
-  inBandBytes: 8 * 1024,
+  reportCount: 20,
   batchCount: 500,
   batchBytes: 256 * 1024,
   nameChars: 64,
@@ -247,13 +257,6 @@ function record(value) {
   const prototype = Object.getPrototypeOf(value);
   return prototype === Object.prototype || prototype === null;
 }
-function exact(value, keys) {
-  if (Object.keys(value).some((key) => !keys.includes(key)))
-    fail(
-      ProductEventErrorCode.INVALID_BATCH,
-      "Unexpected event field: use only the documented event fields."
-    );
-}
 function time(value) {
   if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0)
     fail(
@@ -298,46 +301,6 @@ function propertiesValid(value) {
       `Event properties exceed ${PRODUCT_EVENT_LIMITS.propertiesBytes} serialized UTF-8 bytes; remove or shorten properties.`
     );
 }
-function validateProductEvent(value, batch = false) {
-  if (!record(value)) fail(ProductEventErrorCode.INVALID_BATCH, "Each event must be an object.");
-  const keys = ["id", "name", "at", "properties"];
-  if (batch) keys.push("customer");
-  exact(value, keys);
-  if (typeof value.id !== "string" || !/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(value.id))
-    fail(
-      ProductEventErrorCode.INVALID_EVENT_ID,
-      "Event id must have ULID shape; use track() or events.sign() to generate it."
-    );
-  nameValid(value.name);
-  if (value.at !== void 0) time(value.at);
-  if (value.properties !== void 0) propertiesValid(value.properties);
-  if (batch && (typeof value.customer !== "string" || !value.customer || value.customer.trim() !== value.customer))
-    fail(
-      ProductEventErrorCode.MISSING_CUSTOMER,
-      "Batch events require a nonempty trimmed customer subscriber ID."
-    );
-}
-function validateInBandProductEvents(value) {
-  if (!record(value))
-    fail(ProductEventErrorCode.INVALID_BATCH, "Expected a versioned events envelope.");
-  exact(value, ["eventsVersion", "events"]);
-  if (value.eventsVersion !== PRODUCT_EVENTS_VERSION || !Array.isArray(value.events))
-    fail(ProductEventErrorCode.INVALID_BATCH, "Use eventsVersion 1 and an events array.");
-  validateEventArray(value.events, PRODUCT_EVENT_LIMITS.inBandCount);
-  if (productEventBytes(value.events) > PRODUCT_EVENT_LIMITS.inBandBytes)
-    fail(
-      ProductEventErrorCode.EVENTS_TOO_LARGE,
-      `Response events exceed ${PRODUCT_EVENT_LIMITS.inBandBytes} serialized UTF-8 bytes; send a separate signed batch instead.`
-    );
-}
-function validateEventArray(value, count, batch = false) {
-  if (value.length > count)
-    fail(
-      ProductEventErrorCode.TOO_MANY_EVENTS,
-      `At most ${count} events are allowed; split events into smaller signed batches.`
-    );
-  for (const event of value) validateProductEvent(event, batch);
-}
 async function deriveProductEventId(name, dedupeKey) {
   nameValid(name);
   if (typeof dedupeKey !== "string")
@@ -347,7 +310,12 @@ async function deriveProductEventId(name, dedupeKey) {
     );
   return deriveProductAnalyticsId(PRODUCT_EVENT_ID_DOMAIN, name, dedupeKey);
 }
-function createProductEventFactory() {
+function customerKey(customer, dedupeKey) {
+  if (customer === void 0 || typeof dedupeKey !== "string") return dedupeKey;
+  return `${customer}
+${dedupeKey}`;
+}
+function createProductEventFactory(customer) {
   let lastTime = -1;
   let random = 0n;
   return async (name, properties, options = {}) => {
@@ -357,8 +325,8 @@ function createProductEventFactory() {
     if (at !== void 0) time(at);
     const snapshot = properties && { ...properties };
     let id;
-    if (dedupeKey !== void 0)
-      id = await deriveProductEventId(name, dedupeKey);
+    if (dedupeKey !== void 0 && dedupeKey !== "")
+      id = await deriveProductEventId(name, customerKey(customer, dedupeKey));
     else {
       const now = Math.max(Date.now(), lastTime);
       if (now === lastTime) {
@@ -827,6 +795,11 @@ function compareKeys(a, b) {
 }
 
 // src/core/report.ts
+var MAX_MEASUREMENT_PROPERTIES = 3;
+var MAX_PROPERTY_VALUE_BYTES = 64;
+var PROPERTY_NAME_RE = /^[a-z][a-z0-9_]{0,63}$/;
+var CONTROL_RE = /[\u0000-\u001f\u007f]/;
+var LONE_SURROGATE_RE = new RegExp("\\p{Cs}", "u");
 var MEASUREMENTS_VERSION = 1;
 var KEY_RE = /^[a-z0-9_]{1,64}$/;
 var DIMENSION_VALUE_RE = /^[\w.:-]{1,128}$/;
@@ -849,33 +822,21 @@ function createReportFn(channels) {
   };
   channels.onPhaseChange?.(phase);
   let stampedCosts = [];
-  let stampedEvents = [];
   const createCost = createProductCostFactory();
-  const createEvent = createProductEventFactory();
+  const createEvent = createProductEventFactory(channels.subscriberId);
   let stampedMeasurements = [];
   let stampedUnits;
   const hasStamped = () => stampedMeasurements.length > 0 || stampedUnits !== void 0;
   let inBandTail = Promise.resolve();
   let pendingPostStreamBatch = null;
   channels.responseHeaders?.onFinish?.(() => {
-    if (!hasStamped()) {
-      const abandonedEvents = stampedEvents.length;
-      const abandonedCosts = stampedCosts.length;
-      stampedEvents = [];
+    if (!hasStamped() && stampedCosts.length > 0) {
       stampedCosts = [];
-      transition("finish");
-      for (const [kind, count] of [
-        ["events", abandonedEvents],
-        ["costs", abandonedCosts]
-      ]) {
-        if (count) {
-          safeWarn(
-            () => channels.onWarn?.(
-              `analytics ${kind} were not sent: use events.sign() and events.send() for responses without in-band usage.`
-            )
-          );
-        }
-      }
+      safeWarn(
+        () => channels.onWarn?.(
+          "analytics costs were not sent: use events.sign() and events.send() for responses without in-band usage."
+        )
+      );
     }
     transition("finish");
   });
@@ -971,10 +932,6 @@ function createReportFn(channels) {
         measurements,
         unitsConsumed
       );
-      if (stampedEvents.length > 0) {
-        payload.eventsVersion = PRODUCT_EVENTS_VERSION;
-        payload.events = stampedEvents;
-      }
       if (stampedCosts.length > 0) {
         payload.costsVersion = PRODUCT_COSTS_VERSION;
         payload.costs = stampedCosts;
@@ -1003,7 +960,9 @@ function createReportFn(channels) {
         "report([]) is empty: a batched report needs at least one measurement"
       );
     }
-    const measurements = inputs.filter((entry) => !isUnitsOnly(entry)).map(validateMeasurement);
+    const measurements = inputs.filter((entry) => !isUnitsOnly(entry)).map(
+      (entry) => withProperties(validateMeasurement(entry), entry, channels.onWarn)
+    );
     checkMeasurementCount(measurements.length);
     const units = sumUnitsConsumed(...inputs.map(validatedUnitsOf));
     for (const measurement of measurements) {
@@ -1014,11 +973,14 @@ function createReportFn(channels) {
         );
       }
     }
+    for (const entry of inputs.filter(isUnitsOnly)) {
+      warnUnsentProperties(entry, channels.onWarn);
+    }
     const inBand = await tryInBand(measurements, units);
     if (inBand) return inBand;
     return deliverPostStream(measurements, units);
   };
-  const stampAnalytics = async (payload, kind) => {
+  const stampCosts = async (payload) => {
     try {
       const headers = await channels.computeHeaders(payload);
       const sink = channels.responseHeaders;
@@ -1027,56 +989,31 @@ function createReportFn(channels) {
       }
       sink.stampHeaders(headers);
     } catch {
-      const message = "Analytics headers could not be stamped; await track()/cost() before sending the response, check the signing secret, or use events.sign() and events.send().";
-      if (kind === "events")
-        throw new ProductEventError(
-          ProductEventErrorCode.INVALID_BATCH,
-          message
-        );
-      throw new ProductCostError(ProductCostErrorCode.INVALID_BATCH, message);
+      throw new ProductCostError(
+        ProductCostErrorCode.INVALID_BATCH,
+        "Analytics headers could not be stamped; await cost() before sending the response, check the signing secret, or use events.sign() and events.send()."
+      );
     }
   };
   const track = (name, properties, options) => {
     const event = createEvent(name, properties, options);
-    void event.catch(() => void 0);
-    const run = inBandTail.then(async () => {
-      const prepared = await event;
-      const sink = channels.responseHeaders;
-      if (!sink || !channels.request || !sink.canStampHeaders() || phase === "post_stream_pending" || phase === "finalized") {
-        throw new ProductEventError(
-          ProductEventErrorCode.INVALID_BATCH,
-          "track() requires open response headers; use events.sign() and events.send() for responses without in-band usage."
-        );
+    const send = async (prepared) => {
+      let reason;
+      try {
+        const sent = await channels.postEvents([prepared]);
+        if (sent.ok) return;
+        reason = sent.reason;
+      } catch (error) {
+        reason = reasonOf(error);
       }
-      const next = [...stampedEvents, prepared];
-      validateInBandProductEvents({
-        eventsVersion: PRODUCT_EVENTS_VERSION,
-        events: next
-      });
-      if (phase === "open") {
-        stampedEvents = next;
-        return;
-      }
-      const payload = buildInBandPayload(
-        channels.request,
-        stampedMeasurements,
-        stampedUnits
+      safeWarn(
+        () => channels.onWarn?.(
+          `track(${quoted(name)}) was not recorded: ${reason ?? "delivery failed"}`
+        )
       );
-      payload.eventsVersion = PRODUCT_EVENTS_VERSION;
-      payload.events = next;
-      if (stampedCosts.length > 0) {
-        payload.costsVersion = PRODUCT_COSTS_VERSION;
-        payload.costs = stampedCosts;
-      }
-      await stampAnalytics(payload, "events");
-      stampedEvents = next;
-      transition("stamp");
-    });
-    inBandTail = run.then(
-      () => void 0,
-      () => void 0
-    );
-    return run;
+    };
+    keepAlive(event.then(send, noop));
+    return event.then(noop);
   };
   const cost = (category, options) => {
     const preparedCost = createCost(category, options);
@@ -1106,11 +1043,7 @@ function createReportFn(channels) {
       );
       payload.costsVersion = PRODUCT_COSTS_VERSION;
       payload.costs = next;
-      if (stampedEvents.length > 0) {
-        payload.eventsVersion = PRODUCT_EVENTS_VERSION;
-        payload.events = stampedEvents;
-      }
-      await stampAnalytics(payload, "costs");
+      await stampCosts(payload);
       stampedCosts = next;
       transition("stamp");
     });
@@ -1123,7 +1056,6 @@ function createReportFn(channels) {
   DISCARDS.set(report, () => {
     stampedMeasurements = [];
     stampedUnits = void 0;
-    stampedEvents = [];
     stampedCosts = [];
     transition("discard");
   });
@@ -1204,6 +1136,60 @@ function validateMeasurement(input) {
     if (Object.keys(dims).length > 0) measurement.dims = dims;
   }
   return measurement;
+}
+function storableProperties(input) {
+  return keepStorable(
+    input.properties,
+    MAX_MEASUREMENT_PROPERTIES,
+    storableText
+  );
+}
+function keepStorable(given, limit, storable) {
+  if (given === void 0 || given === null) {
+    return { properties: void 0, dropped: [] };
+  }
+  if (typeof given !== "object" || Array.isArray(given)) {
+    return { properties: void 0, dropped: ["properties"] };
+  }
+  const kept = [];
+  const dropped = [];
+  for (const [name, value] of Object.entries(given).sort(byKey)) {
+    if (kept.length < limit && PROPERTY_NAME_RE.test(name) && storable(value)) {
+      kept.push([name, value]);
+    } else {
+      dropped.push(name);
+    }
+  }
+  if (kept.length === 0) return { properties: void 0, dropped };
+  return { properties: Object.fromEntries(kept), dropped };
+}
+function storableText(value) {
+  if (typeof value === "boolean") return true;
+  return typeof value === "string" && value.length > 0 && !CONTROL_RE.test(value) && !LONE_SURROGATE_RE.test(value) && new TextEncoder().encode(value).length <= MAX_PROPERTY_VALUE_BYTES;
+}
+function reasonOf(error) {
+  if (error instanceof Error) return error.message;
+  return String(error);
+}
+function withProperties(measurement, input, onWarn) {
+  const { properties, dropped } = storableProperties(input);
+  if (dropped.length > 0) {
+    safeWarn(
+      () => onWarn?.(
+        `a usage report left out what analytics cannot store: properties ${dropped.map(quoted).join(", ")}. A measurement carries up to ${MAX_MEASUREMENT_PROPERTIES}; a name is lowercase letters, digits and "_", a value is a boolean or up to ${MAX_PROPERTY_VALUE_BYTES} bytes of text on one line. The usage was reported.`
+      )
+    );
+  }
+  if (properties === void 0) return measurement;
+  return { ...measurement, properties };
+}
+function warnUnsentProperties(input, onWarn) {
+  if (Object.keys(input.properties ?? {}).length === 0) return;
+  safeWarn(
+    () => onWarn?.(
+      "a usage report left out its properties: they describe a measurement, so they need a meter and values. The usage was reported."
+    )
+  );
 }
 function assertValues(values) {
   if (!values || typeof values !== "object" || Array.isArray(values)) {
@@ -1401,14 +1387,13 @@ function byteLength(text) {
 }
 
 // src/core/usage-delivery.ts
-function deliveryErrorMessage(status, code, platformMessage) {
-  if (!code) return `metering endpoint returned ${status}`;
-  if (!platformMessage) return `metering endpoint returned ${status} ${code}`;
-  return `metering endpoint returned ${status} ${code}: ${platformMessage}`;
+function deliveryErrorMessage(status, code) {
+  if (!code) return `the platform returned HTTP ${status}`;
+  return `the platform returned HTTP ${status} ${code}`;
 }
 var UsageDeliveryError = class extends Error {
   constructor(status, code, platformMessage) {
-    super(deliveryErrorMessage(status, code, platformMessage));
+    super(deliveryErrorMessage(status, code));
     this.status = status;
     this.code = code;
     this.platformMessage = platformMessage;
@@ -1550,6 +1535,12 @@ var PostStreamUsageClient = class {
         // is scoped in validateMeasurements below.
         meters: validateAndSortUsage(input.meters, "meters", this.config, true)
       };
+      if (input.reportUrl && input.subscriberId) {
+        event.subscriberId = input.subscriberId;
+        if (input.routeId) event.routeId = input.routeId;
+        if (input.compiledPlanId) event.compiledPlanId = input.compiledPlanId;
+        event.occurredAt = (/* @__PURE__ */ new Date()).toISOString();
+      }
       if (input.unitsConsumed) {
         event.unitsConsumed = validateUnitsConsumed(input.unitsConsumed);
       }

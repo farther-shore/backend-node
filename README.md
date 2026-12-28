@@ -14,7 +14,7 @@ install to deploy.
 This is the backend SDK: it runs inside your API, on your customers' requests.
 It is not a client for the Farther Shore management API.
 
-> **Status: `0.35.0`.** Pre-1.0: a minor release may break the API, so pin an
+> **Status: `0.36.0`.** Pre-1.0: a minor release may break the API, so pin an
 > exact version or a patch range and upgrade deliberately.
 
 ## Contents
@@ -239,6 +239,12 @@ it is delivered over a signed request to the platform. The result is `{ ok, tran
 `Transport` value. Malformed usage throws a `MeteringError`; a delivery failure
 resolves `{ ok: false, reason }` and never breaks your endpoint.
 
+To break usage down in analytics by something you do not price by, add
+`properties: { region: "eu", cached: true }`. Properties are booleans or text
+of up to 64 bytes on one line, up to 3 on a measurement, and need no
+declaration. They need a `meter` and `values`: a report of units only is still
+counted, but leaves its properties out with a logged warning.
+
 After the response is sent, a request has one delivery: report several meters
 in one call with an array, all with the same `dims`.
 
@@ -324,6 +330,85 @@ within 7 days: the same `eventId` never counts twice. Any other status is a
 refusal: keep the report and fix its cause first. A client with
 `metering: { enabled: false }` sends no report at all, and answers without a
 status each time.
+
+### Analytics events
+
+Usage is what you bill. An event is anything else worth counting: an export, a
+search, a failed import. Track it from a handler and chart it later. Events are
+never billed and need no declaration in your business.
+
+```ts
+await ctx.track("report.exported", { format: "pdf", pages: 12 });
+```
+
+A name is lowercase words joined by dots. The properties describe the event:
+up to 8 values, each a number, a boolean or up to 64 bytes of text on one line,
+under names of lowercase letters, digits and `_`. Group and filter by text; sum
+numbers.
+
+`ctx.track()` can never break a request. It does not throw and its promise
+does not reject: an event or a property that cannot be recorded is left out,
+and a warning in your logs says which and why.
+
+The SDK sends the event to Farther Shore in the background. Your response
+never waits for it. Nothing about the response changes that: the event is
+sent whether or not the request reports usage, when the handler fails, and
+when the caller has gone away. `fs.flush()` and `fs.shutdown()` wait for
+every event, awaited or not. On a host that freezes your code once it has
+answered, pass its `waitUntil` to the adapter or `await fs.flush()` in a
+`finally` before you return, so a handler that throws still delivers its
+events: see [Serverless and worker hosts](#concurrency-and-deployment).
+
+Work with no request behind it, such as a nightly job, tracks with `fs.track()`
+and the two values you saved from the customer's request, as background usage
+does:
+
+```ts
+declare const job: {
+  id: string;
+  subscriberId: string;
+  reportUrl: string;
+  finishedAt: Date;
+};
+
+await fs.track({
+  subscriberId: job.subscriberId, // ctx.signedContext.subscriberId
+  reportUrl: job.reportUrl, // ctx.reportUrl
+  name: "export.finished",
+  properties: { format: "csv", rows: 1200 },
+  dedupeKey: job.id, // a retried job records the event once
+  at: job.finishedAt,
+});
+```
+
+A `dedupeKey` is the same on every retry: the same name and key for the same
+customer records it once. Two customers can use the same key. With a key, also
+pass `at`, the time the event happened, so a retry on a later day is not
+counted again on that day. `at` is a `Date`, or milliseconds since 1970.
+`ctx.track()` takes both in its third argument:
+
+```ts
+declare const upload: { id: string; receivedAt: Date };
+
+await ctx.track(
+  "import.finished",
+  { rows: 1200 },
+  { dedupeKey: upload.id, at: upload.receivedAt },
+);
+```
+
+Only events from production are kept: a preview's events are discarded
+without a warning. An event appears in analytics about a minute after it is
+tracked:
+
+```sh
+farthershore analytics catalog fields my-business
+farthershore analytics query my-business --metric "event_count(name=report.exported)" --by property.format --grain none --last 7d
+```
+
+The first command lists every event and property you sent, each with a query
+that charts it. A breakdown or a filter by a property hides groups with fewer
+than five customers.
 
 ## Webhooks
 
@@ -444,7 +529,8 @@ anything but one of the SDK's errors before its response has started, the
 caller gets a `5xx`, not a result, so the usage on the response headers and an
 open stream meter are discarded. An SDK error (a refused permission) and an
 error your app raised with a `4xx` status keep the usage. In Express this
-covers handlers wrapped in `fs.handler`.
+covers handlers wrapped in `fs.handler`. Events the handler tracked are sent
+all the same: they are never billed.
 
 For a typed `req.fartherShore` outside `fs.handler`, import the types once:
 
@@ -628,21 +714,26 @@ const handle = createFetchHandler(fs, async (ctx, request) => {
 export async function handler(event) {
   let body = event.body || undefined;
   if (body && event.isBase64Encoded) body = Buffer.from(body, "base64");
-  const response = await handle(
-    new Request(
-      `https://${event.requestContext.domainName}${event.rawPath}?${event.rawQueryString}`,
-      {
-        method: event.requestContext.http.method,
-        headers: event.headers,
-        body,
-      },
-    ),
-  );
-  return {
-    statusCode: response.status,
-    headers: Object.fromEntries(response.headers),
-    body: await response.text(),
-  };
+  try {
+    const response = await handle(
+      new Request(
+        `https://${event.requestContext.domainName}${event.rawPath}?${event.rawQueryString}`,
+        {
+          method: event.requestContext.http.method,
+          headers: event.headers,
+          body,
+        },
+      ),
+    );
+    return {
+      statusCode: response.status,
+      headers: Object.fromEntries(response.headers),
+      body: await response.text(),
+    };
+  } finally {
+    // Lambda freezes once this returns or throws: deliver what was tracked.
+    await fs.flush();
+  }
 }
 ```
 
@@ -693,7 +784,8 @@ then yours:
 - Usage is delivered by a network call after the response, not on the
   response headers, unless the second argument to `fs.verifyRequest` gives it
   a way to set them (`responseHeaders`). Pass `waitUntil` there
-  too on a host that freezes once it has answered.
+  too on a host that freezes once it has answered, as a function that calls
+  the host's own: `(work) => ctx.waitUntil(work)`.
 - End every stream meter yourself, including when the caller disconnects.
 - Route `POST /_fs/webhooks` to `fs.webhooks.handleRaw()` or the standalone
   receiver.
@@ -845,6 +937,15 @@ rt.authz.requirePermission(ctx, "widgets:write");
 - **Driving an app.** `rt.asPersona(name).fetch(url)` sends a signed request to
   a running app; `.headers()` returns the headers for supertest or your own
   client.
+- **Events.** Flush the client, then read the fake platform's tracked events.
+  `rt.tracked` lists each event your code sent once, with its `subscriberId`
+  and, for an event of a request, its `requestId`:
+  ```ts
+  await rt.fs.flush();
+  expect(rt.tracked).toMatchObject([
+    { name: "report.exported", properties: { format: "pdf" } },
+  ]);
+  ```
 - **Usage and traces.** `rt.usage.byMeter()` sums reported usage;
   `rt.trace.forRequest(id)` says why a request was verified or denied.
   Pass `backgroundUsageReply` to `createDevRuntime()` to set what the platform
@@ -902,16 +1003,20 @@ invocation at a time and may freeze or discard the process between them:
 
 - **Replay protection must be shared.** Every cold start has an empty
   in-process store, so pass a shared `nonceStore` as above.
-- **Usage reported after the response needs a keep-alive.** `await
-ctx.report()` before you return and it rides the response headers. For usage
-  reported later (a stream's meter, for one), give the adapter the host's
-  keep-alive hook: `waitUntil` on the Fetch adapter, which the Hono adapter
-  takes from the execution context by itself. Without it the host can freeze
-  before the report is delivered. Where the host has no such hook (AWS Lambda,
-  for one), `await fs.flush()` as the last step before you return: it waits
-  for usage still being delivered and leaves `fs` open for the next
-  invocation. `fs.flush({ timeoutMs })` bounds the wait (30 seconds by
-  default) and resolves `false` if deliveries were still in flight.
+- **Tracked events and usage reported after the response need a
+  keep-alive.** `await ctx.report()` before you return and the usage rides the
+  response headers. Usage reported later (a stream's meter, for one) and
+  every tracked event are delivered in the background. On a host that freezes
+  your code once it has answered, pass the host's `waitUntil` to the Fetch
+  adapter; the Hono adapter takes it from the execution context by itself.
+  Without it the host can freeze before they are delivered. Where the host
+  has no such hook (AWS Lambda, for one), `await fs.flush()` in a `finally`
+  as the last step before you return, so a handler that throws still delivers
+  its events. It waits for the events and the usage being delivered when it
+  is called, without waiting for the response or for anything started later,
+  and leaves `fs` open for the next invocation. `fs.flush({ timeoutMs })`
+  bounds the wait (30 seconds by default) and resolves `false` if deliveries
+  were still in flight.
 - **Which entry points load.** The main entry, `/fetch`, `/hono` and
   `/webhooks` import no Node.js module. The others need Node.js.
 

@@ -15,6 +15,18 @@ function safeWarn(emit) {
   } catch {
   }
 }
+var MAX_NAME_CHARS = 64;
+var UNPRINTED = /[\u007f-\u009f\u2028\u2029]/g;
+function quoted(name) {
+  let text = String(name);
+  if (text.length > MAX_NAME_CHARS) {
+    text = `${text.slice(0, MAX_NAME_CHARS)}\u2026`;
+  }
+  return JSON.stringify(text).replace(
+    UNPRINTED,
+    (character) => `\\u${character.charCodeAt(0).toString(16).padStart(4, "0")}`
+  );
+}
 function isThenable(value) {
   return (typeof value === "object" || typeof value === "function") && value !== null && typeof value.then === "function";
 }
@@ -185,8 +197,7 @@ var ENVIRONMENT_ENV = "FS_ENVIRONMENT";
 var WEBHOOK_PATH = "/_fs/webhooks";
 var PRODUCT_EVENTS_VERSION = 1;
 var PRODUCT_EVENT_LIMITS = {
-  inBandCount: 20,
-  inBandBytes: 8 * 1024,
+  reportCount: 20,
   batchCount: 500,
   batchBytes: 256 * 1024,
   nameChars: 64,
@@ -23921,19 +23932,6 @@ function validateProductEvent(value, batch = false) {
       "Batch events require a nonempty trimmed customer subscriber ID."
     );
 }
-function validateInBandProductEvents(value) {
-  if (!record2(value))
-    fail(ProductEventErrorCode.INVALID_BATCH, "Expected a versioned events envelope.");
-  exact(value, ["eventsVersion", "events"]);
-  if (value.eventsVersion !== PRODUCT_EVENTS_VERSION || !Array.isArray(value.events))
-    fail(ProductEventErrorCode.INVALID_BATCH, "Use eventsVersion 1 and an events array.");
-  validateEventArray(value.events, PRODUCT_EVENT_LIMITS.inBandCount);
-  if (productEventBytes(value.events) > PRODUCT_EVENT_LIMITS.inBandBytes)
-    fail(
-      ProductEventErrorCode.EVENTS_TOO_LARGE,
-      `Response events exceed ${PRODUCT_EVENT_LIMITS.inBandBytes} serialized UTF-8 bytes; send a separate signed batch instead.`
-    );
-}
 function validateEventArray(value, count, batch = false) {
   if (value.length > count)
     fail(
@@ -23951,7 +23949,12 @@ async function deriveProductEventId(name, dedupeKey) {
     );
   return deriveProductAnalyticsId(PRODUCT_EVENT_ID_DOMAIN, name, dedupeKey);
 }
-function createProductEventFactory() {
+function customerKey(customer2, dedupeKey) {
+  if (customer2 === void 0 || typeof dedupeKey !== "string") return dedupeKey;
+  return `${customer2}
+${dedupeKey}`;
+}
+function createProductEventFactory(customer2) {
   let lastTime = -1;
   let random = 0n;
   return async (name, properties, options = {}) => {
@@ -23961,8 +23964,8 @@ function createProductEventFactory() {
     if (at2 !== void 0) time3(at2);
     const snapshot = properties && { ...properties };
     let id;
-    if (dedupeKey !== void 0)
-      id = await deriveProductEventId(name, dedupeKey);
+    if (dedupeKey !== void 0 && dedupeKey !== "")
+      id = await deriveProductEventId(name, customerKey(customer2, dedupeKey));
     else {
       const now = Math.max(Date.now(), lastTime);
       if (now === lastTime) {
@@ -24171,6 +24174,87 @@ function costQuantitySlots(cost) {
   ];
 }
 
+// src/response-metering.ts
+var RESPONSE_METERING_HEADERS = RUNTIME_RESPONSE_METERING_CONTRACT.headers;
+var devMeteringHooks = null;
+var METERING_PAYLOAD_HEADER = RESPONSE_METERING_HEADERS.payload;
+var METERING_SIGNATURE_HEADER = RESPONSE_METERING_HEADERS.signature;
+var METERING_TOKEN_HEADER = RESPONSE_METERING_HEADERS.token;
+var MeteringError = class extends FartherShoreError {
+  constructor(code, message) {
+    super(code, message);
+    this.name = "MeteringError";
+  }
+};
+async function computeMeteringHeaders(payload, options = {}) {
+  try {
+    const token = resolveTokenSoft(options);
+    if (!token) {
+      skip(`${SECRET_KEY_ENV} is not set`, options);
+      return {};
+    }
+    const json2 = JSON.stringify(payload).replace(
+      /[\u007f-\uffff]/g,
+      (character) => "\\u" + character.charCodeAt(0).toString(16).padStart(4, "0")
+    );
+    const signature = await signPayload(json2, token);
+    devMeteringHooks?.record?.(payload, options.requestId);
+    return {
+      [METERING_PAYLOAD_HEADER]: json2,
+      [METERING_SIGNATURE_HEADER]: signature,
+      [METERING_TOKEN_HEADER]: token
+    };
+  } catch (error62) {
+    skip(errorMessage(error62), options);
+    return {};
+  }
+}
+function skip(reason, options) {
+  if (options.onSkip) {
+    safeWarn(() => options.onSkip?.(reason));
+  } else {
+    safeWarn(
+      () => (options.logger ?? consoleLogger).warn(
+        `metering headers skipped: ${reason}`
+      )
+    );
+  }
+  safeWarn(() => devMeteringHooks?.onSkip?.(reason, options.requestId));
+}
+function resolveTokenSoft(options) {
+  return options.token ?? options.env?.[SECRET_KEY_ENV] ?? processEnv(SECRET_KEY_ENV) ?? devMeteringHooks?.fallbackToken?.();
+}
+function processEnv(key) {
+  const maybeProcess = globalThis.process;
+  return maybeProcess?.env?.[key];
+}
+async function signPayload(payload, token) {
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(token),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"]
+  );
+  const signature = await crypto.subtle.sign("HMAC", key, bytesOf(payload));
+  return base64url3(new Uint8Array(signature));
+}
+function bytesOf(payload) {
+  if (typeof payload === "string") return new TextEncoder().encode(payload);
+  return new Uint8Array(payload);
+}
+function errorMessage(error62) {
+  if (error62 instanceof Error) return error62.message;
+  return String(error62);
+}
+function base64url3(bytes) {
+  let binary = "";
+  for (const byte of bytes) {
+    binary += String.fromCharCode(byte);
+  }
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
 // src/product-events.ts
 function validateProductEventsBatch(value) {
   if (!record2(value))
@@ -24351,87 +24435,6 @@ async function send(batch, options) {
 }
 var events = { sign, send, signBody: signProductEventsBody };
 
-// src/response-metering.ts
-var RESPONSE_METERING_HEADERS = RUNTIME_RESPONSE_METERING_CONTRACT.headers;
-var devMeteringHooks = null;
-var METERING_PAYLOAD_HEADER = RESPONSE_METERING_HEADERS.payload;
-var METERING_SIGNATURE_HEADER = RESPONSE_METERING_HEADERS.signature;
-var METERING_TOKEN_HEADER = RESPONSE_METERING_HEADERS.token;
-var MeteringError = class extends FartherShoreError {
-  constructor(code, message) {
-    super(code, message);
-    this.name = "MeteringError";
-  }
-};
-async function computeMeteringHeaders(payload, options = {}) {
-  try {
-    const token = resolveTokenSoft(options);
-    if (!token) {
-      skip(`${SECRET_KEY_ENV} is not set`, options);
-      return {};
-    }
-    const json2 = JSON.stringify(payload).replace(
-      /[\u007f-\uffff]/g,
-      (character) => "\\u" + character.charCodeAt(0).toString(16).padStart(4, "0")
-    );
-    const signature = await signPayload(json2, token);
-    devMeteringHooks?.record?.(payload, options.requestId);
-    return {
-      [METERING_PAYLOAD_HEADER]: json2,
-      [METERING_SIGNATURE_HEADER]: signature,
-      [METERING_TOKEN_HEADER]: token
-    };
-  } catch (error62) {
-    skip(errorMessage(error62), options);
-    return {};
-  }
-}
-function skip(reason, options) {
-  if (options.onSkip) {
-    safeWarn(() => options.onSkip?.(reason));
-  } else {
-    safeWarn(
-      () => (options.logger ?? consoleLogger).warn(
-        `metering headers skipped: ${reason}`
-      )
-    );
-  }
-  safeWarn(() => devMeteringHooks?.onSkip?.(reason, options.requestId));
-}
-function resolveTokenSoft(options) {
-  return options.token ?? options.env?.[SECRET_KEY_ENV] ?? processEnv(SECRET_KEY_ENV) ?? devMeteringHooks?.fallbackToken?.();
-}
-function processEnv(key) {
-  const maybeProcess = globalThis.process;
-  return maybeProcess?.env?.[key];
-}
-async function signPayload(payload, token) {
-  const key = await crypto.subtle.importKey(
-    "raw",
-    new TextEncoder().encode(token),
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["sign"]
-  );
-  const signature = await crypto.subtle.sign("HMAC", key, bytesOf(payload));
-  return base64url3(new Uint8Array(signature));
-}
-function bytesOf(payload) {
-  if (typeof payload === "string") return new TextEncoder().encode(payload);
-  return new Uint8Array(payload);
-}
-function errorMessage(error62) {
-  if (error62 instanceof Error) return error62.message;
-  return String(error62);
-}
-function base64url3(bytes) {
-  let binary = "";
-  for (const byte of bytes) {
-    binary += String.fromCharCode(byte);
-  }
-  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-}
-
 // src/core/units-consumed.ts
 var MAX_UNITS_CONSUMED_ENTRIES = 16;
 var SCALE = 9;
@@ -24526,6 +24529,12 @@ function compareKeys(a, b) {
 }
 
 // src/core/report.ts
+var MAX_MEASUREMENT_PROPERTIES = 3;
+var MAX_EVENT_PROPERTIES = 8;
+var MAX_PROPERTY_VALUE_BYTES = 64;
+var PROPERTY_NAME_RE = /^[a-z][a-z0-9_]{0,63}$/;
+var CONTROL_RE = /[\u0000-\u001f\u007f]/;
+var LONE_SURROGATE_RE = new RegExp("\\p{Cs}", "u");
 var MEASUREMENTS_VERSION = 1;
 var KEY_RE = /^[a-z0-9_]{1,64}$/;
 var DIMENSION_VALUE_RE = /^[\w.:-]{1,128}$/;
@@ -24548,33 +24557,21 @@ function createReportFn(channels) {
   };
   channels.onPhaseChange?.(phase);
   let stampedCosts = [];
-  let stampedEvents = [];
   const createCost = createProductCostFactory();
-  const createEvent = createProductEventFactory();
+  const createEvent = createProductEventFactory(channels.subscriberId);
   let stampedMeasurements = [];
   let stampedUnits;
   const hasStamped = () => stampedMeasurements.length > 0 || stampedUnits !== void 0;
   let inBandTail = Promise.resolve();
   let pendingPostStreamBatch = null;
   channels.responseHeaders?.onFinish?.(() => {
-    if (!hasStamped()) {
-      const abandonedEvents = stampedEvents.length;
-      const abandonedCosts = stampedCosts.length;
-      stampedEvents = [];
+    if (!hasStamped() && stampedCosts.length > 0) {
       stampedCosts = [];
-      transition("finish");
-      for (const [kind, count] of [
-        ["events", abandonedEvents],
-        ["costs", abandonedCosts]
-      ]) {
-        if (count) {
-          safeWarn(
-            () => channels.onWarn?.(
-              `analytics ${kind} were not sent: use events.sign() and events.send() for responses without in-band usage.`
-            )
-          );
-        }
-      }
+      safeWarn(
+        () => channels.onWarn?.(
+          "analytics costs were not sent: use events.sign() and events.send() for responses without in-band usage."
+        )
+      );
     }
     transition("finish");
   });
@@ -24670,10 +24667,6 @@ function createReportFn(channels) {
         measurements,
         unitsConsumed
       );
-      if (stampedEvents.length > 0) {
-        payload.eventsVersion = PRODUCT_EVENTS_VERSION;
-        payload.events = stampedEvents;
-      }
       if (stampedCosts.length > 0) {
         payload.costsVersion = PRODUCT_COSTS_VERSION;
         payload.costs = stampedCosts;
@@ -24702,7 +24695,9 @@ function createReportFn(channels) {
         "report([]) is empty: a batched report needs at least one measurement"
       );
     }
-    const measurements = inputs.filter((entry) => !isUnitsOnly(entry)).map(validateMeasurement);
+    const measurements = inputs.filter((entry) => !isUnitsOnly(entry)).map(
+      (entry) => withProperties(validateMeasurement(entry), entry, channels.onWarn)
+    );
     checkMeasurementCount(measurements.length);
     const units = sumUnitsConsumed(...inputs.map(validatedUnitsOf));
     for (const measurement of measurements) {
@@ -24713,11 +24708,14 @@ function createReportFn(channels) {
         );
       }
     }
+    for (const entry of inputs.filter(isUnitsOnly)) {
+      warnUnsentProperties(entry, channels.onWarn);
+    }
     const inBand = await tryInBand(measurements, units);
     if (inBand) return inBand;
     return deliverPostStream(measurements, units);
   };
-  const stampAnalytics = async (payload, kind) => {
+  const stampCosts = async (payload) => {
     try {
       const headers = await channels.computeHeaders(payload);
       const sink = channels.responseHeaders;
@@ -24726,56 +24724,31 @@ function createReportFn(channels) {
       }
       sink.stampHeaders(headers);
     } catch {
-      const message = "Analytics headers could not be stamped; await track()/cost() before sending the response, check the signing secret, or use events.sign() and events.send().";
-      if (kind === "events")
-        throw new ProductEventError(
-          ProductEventErrorCode.INVALID_BATCH,
-          message
-        );
-      throw new ProductCostError(ProductCostErrorCode.INVALID_BATCH, message);
+      throw new ProductCostError(
+        ProductCostErrorCode.INVALID_BATCH,
+        "Analytics headers could not be stamped; await cost() before sending the response, check the signing secret, or use events.sign() and events.send()."
+      );
     }
   };
   const track = (name, properties, options) => {
     const event = createEvent(name, properties, options);
-    void event.catch(() => void 0);
-    const run = inBandTail.then(async () => {
-      const prepared = await event;
-      const sink = channels.responseHeaders;
-      if (!sink || !channels.request || !sink.canStampHeaders() || phase === "post_stream_pending" || phase === "finalized") {
-        throw new ProductEventError(
-          ProductEventErrorCode.INVALID_BATCH,
-          "track() requires open response headers; use events.sign() and events.send() for responses without in-band usage."
-        );
+    const send2 = async (prepared) => {
+      let reason;
+      try {
+        const sent = await channels.postEvents([prepared]);
+        if (sent.ok) return;
+        reason = sent.reason;
+      } catch (error62) {
+        reason = reasonOf(error62);
       }
-      const next = [...stampedEvents, prepared];
-      validateInBandProductEvents({
-        eventsVersion: PRODUCT_EVENTS_VERSION,
-        events: next
-      });
-      if (phase === "open") {
-        stampedEvents = next;
-        return;
-      }
-      const payload = buildInBandPayload(
-        channels.request,
-        stampedMeasurements,
-        stampedUnits
+      safeWarn(
+        () => channels.onWarn?.(
+          `track(${quoted(name)}) was not recorded: ${reason ?? "delivery failed"}`
+        )
       );
-      payload.eventsVersion = PRODUCT_EVENTS_VERSION;
-      payload.events = next;
-      if (stampedCosts.length > 0) {
-        payload.costsVersion = PRODUCT_COSTS_VERSION;
-        payload.costs = stampedCosts;
-      }
-      await stampAnalytics(payload, "events");
-      stampedEvents = next;
-      transition("stamp");
-    });
-    inBandTail = run.then(
-      () => void 0,
-      () => void 0
-    );
-    return run;
+    };
+    keepAlive(event.then(send2, noop));
+    return event.then(noop);
   };
   const cost = (category, options) => {
     const preparedCost = createCost(category, options);
@@ -24805,11 +24778,7 @@ function createReportFn(channels) {
       );
       payload.costsVersion = PRODUCT_COSTS_VERSION;
       payload.costs = next;
-      if (stampedEvents.length > 0) {
-        payload.eventsVersion = PRODUCT_EVENTS_VERSION;
-        payload.events = stampedEvents;
-      }
-      await stampAnalytics(payload, "costs");
+      await stampCosts(payload);
       stampedCosts = next;
       transition("stamp");
     });
@@ -24822,7 +24791,6 @@ function createReportFn(channels) {
   DISCARDS.set(report, () => {
     stampedMeasurements = [];
     stampedUnits = void 0;
-    stampedEvents = [];
     stampedCosts = [];
     transition("discard");
   });
@@ -24915,6 +24883,88 @@ function validateMeasurement(input2) {
   }
   return measurement;
 }
+function storableProperties(input2) {
+  return keepStorable(
+    input2.properties,
+    MAX_MEASUREMENT_PROPERTIES,
+    storableText
+  );
+}
+function storableEventProperties(given) {
+  return keepStorable(
+    given,
+    MAX_EVENT_PROPERTIES,
+    (value) => Number.isFinite(value) || storableText(value)
+  );
+}
+function keepStorable(given, limit, storable) {
+  if (given === void 0 || given === null) {
+    return { properties: void 0, dropped: [] };
+  }
+  if (typeof given !== "object" || Array.isArray(given)) {
+    return { properties: void 0, dropped: ["properties"] };
+  }
+  const kept = [];
+  const dropped = [];
+  for (const [name, value] of Object.entries(given).sort(byKey)) {
+    if (kept.length < limit && PROPERTY_NAME_RE.test(name) && storable(value)) {
+      kept.push([name, value]);
+    } else {
+      dropped.push(name);
+    }
+  }
+  if (kept.length === 0) return { properties: void 0, dropped };
+  return { properties: Object.fromEntries(kept), dropped };
+}
+function storableText(value) {
+  if (typeof value === "boolean") return true;
+  return typeof value === "string" && value.length > 0 && !CONTROL_RE.test(value) && !LONE_SURROGATE_RE.test(value) && new TextEncoder().encode(value).length <= MAX_PROPERTY_VALUE_BYTES;
+}
+function createTrack(track, onWarn) {
+  return async (name, properties, options) => {
+    const warn2 = (what) => safeWarn(() => onWarn?.(`track(${quoted(name)}) ${what}`));
+    try {
+      const { properties: stored, dropped } = storableEventProperties(properties);
+      if (dropped.length > 0) {
+        warn2(
+          `left out what analytics cannot store: properties ${dropped.map(quoted).join(", ")}. An event carries up to ${MAX_EVENT_PROPERTIES}; a name is lowercase letters, digits and "_", a value is a number, a boolean or up to ${MAX_PROPERTY_VALUE_BYTES} bytes of text on one line. The event keeps the rest.`
+        );
+      }
+      await track(name, stored, reporterOptions(options));
+    } catch (error62) {
+      warn2(`was not recorded: ${reasonOf(error62)}`);
+    }
+  };
+}
+function reporterOptions(options) {
+  if (!(options?.at instanceof Date))
+    return options;
+  return { ...options, at: options.at.getTime() };
+}
+function reasonOf(error62) {
+  if (error62 instanceof Error) return error62.message;
+  return String(error62);
+}
+function withProperties(measurement, input2, onWarn) {
+  const { properties, dropped } = storableProperties(input2);
+  if (dropped.length > 0) {
+    safeWarn(
+      () => onWarn?.(
+        `a usage report left out what analytics cannot store: properties ${dropped.map(quoted).join(", ")}. A measurement carries up to ${MAX_MEASUREMENT_PROPERTIES}; a name is lowercase letters, digits and "_", a value is a boolean or up to ${MAX_PROPERTY_VALUE_BYTES} bytes of text on one line. The usage was reported.`
+      )
+    );
+  }
+  if (properties === void 0) return measurement;
+  return { ...measurement, properties };
+}
+function warnUnsentProperties(input2, onWarn) {
+  if (Object.keys(input2.properties ?? {}).length === 0) return;
+  safeWarn(
+    () => onWarn?.(
+      "a usage report left out its properties: they describe a measurement, so they need a meter and values. The usage was reported."
+    )
+  );
+}
 function assertValues(values) {
   if (!values || typeof values !== "object" || Array.isArray(values)) {
     throw invalidKey("report() requires a values object");
@@ -24979,6 +25029,9 @@ var AccumulatingStreamMeter = class {
   report;
   totals = /* @__PURE__ */ new Map();
   dims;
+  // Analytics-only text given with any add(); a later value replaces an
+  // earlier one of the same name. `report()` checks and warns at the end.
+  properties;
   hasMeasurement = false;
   units;
   result;
@@ -25002,6 +25055,9 @@ var AccumulatingStreamMeter = class {
       this.addMeasurement(usage);
     }
     this.units = nextUnits;
+    if (usage.properties && typeof usage.properties === "object") {
+      this.properties = { ...this.properties, ...usage.properties };
+    }
   }
   end() {
     if (this.result === void 0) {
@@ -25048,14 +25104,19 @@ var AccumulatingStreamMeter = class {
   async deliver() {
     const usage = [];
     for (const [meter, values] of this.totals) {
-      if (this.dims === void 0) {
-        usage.push({ meter, values });
-      } else {
-        usage.push({ meter, values, dims: this.dims });
+      const measurement = { meter, values };
+      if (this.dims !== void 0) measurement.dims = this.dims;
+      if (this.properties !== void 0) {
+        measurement.properties = this.properties;
       }
+      usage.push(measurement);
     }
     if (this.units !== void 0) {
-      usage.push({ unitsConsumed: this.units });
+      const consumed = { unitsConsumed: this.units };
+      if (usage.length === 0) {
+        Object.assign(consumed, { properties: this.properties });
+      }
+      usage.push(consumed);
     }
     if (usage.length === 0) {
       return { ok: true, transport: Transport.POST_STREAM };
@@ -25456,11 +25517,9 @@ async function verifyRequest(input2, deps) {
         "cost() requires a runtime-verified context; use fs.verifyRequest() or middleware instead of bare verifyRequest()."
       )
     ),
-    track: () => Promise.reject(
-      new ProductEventError(
-        ProductEventErrorCode.INVALID_BATCH,
-        "track() requires a runtime-verified context; use fs.verifyRequest() or middleware instead of bare verifyRequest()."
-      )
+    track: async (name) => warn(
+      deps,
+      `track(${quoted(name)}) was not recorded: it needs a runtime-verified context; use fs.verifyRequest() or middleware instead of bare verifyRequest().`
     ),
     meterStream: createMeterStream(report)
   };
@@ -25942,14 +26001,13 @@ var RouteRefreshLimiter = class {
 };
 
 // src/core/usage-delivery.ts
-function deliveryErrorMessage(status, code, platformMessage) {
-  if (!code) return `metering endpoint returned ${status}`;
-  if (!platformMessage) return `metering endpoint returned ${status} ${code}`;
-  return `metering endpoint returned ${status} ${code}: ${platformMessage}`;
+function deliveryErrorMessage(status, code) {
+  if (!code) return `the platform returned HTTP ${status}`;
+  return `the platform returned HTTP ${status} ${code}`;
 }
 var UsageDeliveryError = class extends Error {
   constructor(status, code, platformMessage) {
-    super(deliveryErrorMessage(status, code, platformMessage));
+    super(deliveryErrorMessage(status, code));
     this.status = status;
     this.code = code;
     this.platformMessage = platformMessage;
@@ -26051,8 +26109,8 @@ function sleep(delayMs) {
 var LOOPBACK_HOSTS = /* @__PURE__ */ new Set(["localhost", "127.0.0.1", "[::1]"]);
 var MAX_MEASURED_VALUE = 1e9;
 var MAX_DIMENSIONS = 20;
-async function reportBackgroundUsage(input2, secretKey, options) {
-  const event = backgroundUsageEvent(input2);
+async function reportBackgroundUsage(input2, secretKey, options, onWarn) {
+  const event = backgroundUsageEvent(input2, onWarn);
   const url2 = reportAddress(input2.reportUrl);
   try {
     return await deliverUsage(url2, event, secretKey, readResult, options);
@@ -26060,7 +26118,7 @@ async function reportBackgroundUsage(input2, secretKey, options) {
     return deliveryFailure(error62);
   }
 }
-function backgroundUsageEvent(input2) {
+function backgroundUsageEvent(input2, onWarn) {
   const event = {
     source: required2(input2.source, "source"),
     subscriberId: required2(input2.subscriberId, "subscriberId"),
@@ -26070,8 +26128,14 @@ function backgroundUsageEvent(input2) {
   if (input2.unitsConsumed !== void 0) {
     event.unitsConsumed = validateUnitsConsumed(input2.unitsConsumed);
   }
-  if (!isUnitsOnly(input2)) {
-    event.measurement = withinPlatformLimits(validateMeasurement(input2));
+  if (isUnitsOnly(input2)) {
+    warnUnsentProperties(input2, onWarn);
+  } else {
+    event.measurement = withProperties(
+      withinPlatformLimits(validateMeasurement(input2)),
+      input2,
+      onWarn
+    );
   }
   return event;
 }
@@ -26116,9 +26180,9 @@ function isText(value) {
 function isTextOrAbsent(value) {
   return isAbsent(value) || isText(value);
 }
-function required2(value, field) {
+function required2(value, field, caller = "reportBackgroundUsage()") {
   if (typeof value !== "string" || value.trim() === "") {
-    throw invalid2(`reportBackgroundUsage() needs a \`${field}\``);
+    throw invalid2(`${caller} needs a \`${field}\``);
   }
   return value;
 }
@@ -26128,8 +26192,8 @@ function instant(value) {
   }
   return value.toISOString();
 }
-function reportAddress(value) {
-  const address = required2(value, "reportUrl");
+function reportAddress(value, caller = "reportBackgroundUsage()") {
+  const address = required2(value, "reportUrl", caller);
   let url2;
   try {
     url2 = new URL(address);
@@ -26146,6 +26210,37 @@ function reportAddress(value) {
 }
 function invalid2(message) {
   return new FartherShoreError(ErrorCode.INVALID_BACKGROUND_USAGE, message);
+}
+
+// src/core/events-report.ts
+function eventsReportBody(report) {
+  const { subscriberId, requestId, events: events2 } = report;
+  const body = {
+    eventsVersion: PRODUCT_EVENTS_VERSION,
+    subscriberId
+  };
+  if (requestId) body.requestId = requestId;
+  body.events = events2;
+  return body;
+}
+async function reportEvents(report, secretKey, options = {}) {
+  try {
+    if (typeof report.subscriberId !== "string" || !report.subscriberId.trim())
+      throw new Error(
+        "track() needs the customer: `ctx.signedContext.subscriberId` of one of their requests"
+      );
+    const url2 = reportAddress(report.reportUrl, "track()");
+    await deliverUsage(
+      url2,
+      eventsReportBody(report),
+      secretKey,
+      async () => void 0,
+      options
+    );
+    return { ok: true };
+  } catch (error62) {
+    return deliveryFailure(error62);
+  }
 }
 
 // src/core/post-stream-usage.ts
@@ -26192,6 +26287,12 @@ var PostStreamUsageClient = class {
         // is scoped in validateMeasurements below.
         meters: validateAndSortUsage(input2.meters, "meters", this.config, true)
       };
+      if (input2.reportUrl && input2.subscriberId) {
+        event.subscriberId = input2.subscriberId;
+        if (input2.routeId) event.routeId = input2.routeId;
+        if (input2.compiledPlanId) event.compiledPlanId = input2.compiledPlanId;
+        event.occurredAt = (/* @__PURE__ */ new Date()).toISOString();
+      }
       if (input2.unitsConsumed) {
         event.unitsConsumed = validateUnitsConsumed(input2.unitsConsumed);
       }
@@ -26394,8 +26495,8 @@ var DEFAULT_CORE_URL = "https://core.farthershore.com";
 var DEFAULT_FLUSH_TIMEOUT_MS = 3e4;
 var SDK_VERSION = sdkVersion();
 function sdkVersion() {
-  if ("0.35.0".length > 0) {
-    return "0.35.0";
+  if ("0.36.0".length > 0) {
+    return "0.36.0";
   }
   return "0.0.0-dev";
 }
@@ -26420,7 +26521,7 @@ var FartherShore = class {
   shutdownManager = new ShutdownManager();
   /** Background usage still being sent, retries included: `shutdown()` waits for it. */
   pendingReports = /* @__PURE__ */ new Set();
-  /** Request usage still being delivered after its response: `flush()` waits for it. */
+  /** Request usage and events still being delivered: `flush()` waits for them. */
   pendingDeliveries = /* @__PURE__ */ new Set();
   /** Bounds the on-demand bootstrap refreshes an unknown route id can trigger. */
   routeRefreshLimiter = new RouteRefreshLimiter();
@@ -26720,7 +26821,10 @@ var FartherShore = class {
     return {
       ...context,
       report,
-      track: report.track,
+      track: createTrack(
+        report.track,
+        (message) => safeWarn(() => this.logger.warn(message))
+      ),
       cost: report.cost,
       meterStream: createMeterStream(report)
     };
@@ -26732,6 +26836,7 @@ var FartherShore = class {
    * this context keeps reporting against the SAME served identity.
    */
   buildReportFn(context, input2, host) {
+    const subscriberId = context.signedContext?.subscriberId;
     const channels = {
       onWarn: (message) => safeWarn(() => this.logger.warn(message)),
       request: { method: input2.method, path: input2.path },
@@ -26742,7 +26847,7 @@ var FartherShore = class {
         }
       }),
       postStream: async ({ measurements, unitsConsumed }) => {
-        const subscriptionId2 = context.signedContext?.subscriptionId;
+        const { subscriptionId: subscriptionId2, subscriberId: subscriberId2, compiledPlanId } = context.signedContext ?? {};
         if (!subscriptionId2) {
           return {
             ok: false,
@@ -26764,6 +26869,9 @@ var FartherShore = class {
           // The signed report URL: late usage goes back through the gateway.
           reportUrl: context.reportUrl
         };
+        if (subscriberId2) usage.subscriberId = subscriberId2;
+        if (context.routeId) usage.routeId = context.routeId;
+        if (compiledPlanId) usage.compiledPlanId = compiledPlanId;
         if (unitsConsumed) {
           usage.unitsConsumed = unitsConsumed;
         }
@@ -26772,8 +26880,24 @@ var FartherShore = class {
           usage.measurements = measurements;
         }
         return this.reportPostStreamUsage(usage);
+      },
+      postEvents: async (events2) => {
+        if (!subscriberId) {
+          return {
+            ok: false,
+            reason: "this request names no customer to record the event for"
+          };
+        }
+        const report = {
+          reportUrl: context.reportUrl,
+          subscriberId,
+          requestId: context.requestId,
+          events: events2
+        };
+        return this.sendEvents(report);
       }
     };
+    if (subscriberId) channels.subscriberId = subscriberId;
     if (host.responseHeaders) channels.responseHeaders = host.responseHeaders;
     channels.waitUntil = (delivery) => {
       this.pendingDeliveries.add(delivery);
@@ -26897,15 +27021,101 @@ var FartherShore = class {
     if (!this.meteringEnabledOverride) {
       return { ok: false, reason: "metering is not enabled" };
     }
-    const report = reportBackgroundUsage(input2, this.secretKey, {
-      fetchImpl: this.fetchImpl
-    });
+    const report = reportBackgroundUsage(
+      input2,
+      this.secretKey,
+      { fetchImpl: this.fetchImpl },
+      (message) => this.logger.warn(message)
+    );
     this.pendingReports.add(report);
     try {
       return await report;
     } finally {
       this.pendingReports.delete(report);
     }
+  }
+  /**
+   * Records an analytics event that no request caused: a nightly job
+   * finished, a sandbox started, an import failed. Inside a request, use
+   * `ctx.track()`, which needs no customer or address.
+   *
+   * Events are analytics only. They are never billed and need no declaration
+   * in your business. This never throws and never rejects: an event that
+   * cannot be recorded is dropped, and a warning in your logs says why.
+   *
+   * Save `ctx.signedContext.subscriberId` and `ctx.reportUrl` from one of the
+   * customer's requests, as for `reportBackgroundUsage()`.
+   *
+   * @param input The customer, the address, the event's name and what
+   *   describes it. `properties` holds up to 8 values: text of up to 64
+   *   bytes on one line, numbers and booleans, under names of lowercase
+   *   letters, digits and `_`. Pass a `dedupeKey` that is the same on every retry: the same
+   *   name and key for the same customer records the event once. With a key,
+   *   also pass `at`, the time it happened, so a retry on a later day is not
+   *   counted again on that day.
+   *
+   * @example Record that a nightly export finished
+   * ```ts
+   * import { initFromEnv } from "@farthershore/backend";
+   *
+   * const fs = initFromEnv();
+   *
+   * type Export = {
+   *   id: string;
+   *   subscriberId: string;
+   *   reportUrl: string;
+   *   rows: number;
+   *   finishedAt: Date;
+   * };
+   *
+   * export async function exportFinished(job: Export): Promise<void> {
+   *   await fs.track({
+   *     subscriberId: job.subscriberId,
+   *     reportUrl: job.reportUrl,
+   *     name: "export.finished",
+   *     properties: { format: "csv", rows: job.rows },
+   *     at: job.finishedAt,
+   *     dedupeKey: job.id,
+   *   });
+   * }
+   * ```
+   */
+  async track(input2) {
+    const { subscriberId, reportUrl, name, properties, at: at2, dedupeKey } = input2 ?? {};
+    const warn2 = (message) => safeWarn(() => this.logger.warn(message));
+    const record3 = createTrack(async (eventName, stored, options2) => {
+      const event = await createProductEventFactory(subscriberId)(
+        eventName,
+        stored,
+        options2
+      );
+      const sent = await this.sendEvents({
+        reportUrl,
+        subscriberId,
+        events: [event]
+      });
+      if (sent.ok) return;
+      warn2(
+        `track(${quoted(eventName)}) was not recorded: ${sent.reason ?? "delivery failed"}`
+      );
+    }, warn2);
+    const options = {};
+    if (at2 !== void 0) options.at = at2;
+    if (dedupeKey !== void 0) options.dedupeKey = dedupeKey;
+    const recorded = record3(name, properties, options);
+    this.pendingDeliveries.add(recorded);
+    try {
+      await recorded;
+    } finally {
+      this.pendingDeliveries.delete(recorded);
+    }
+  }
+  /**
+   * Sends events on their own call. Events are not metering: the platform
+   * decides whether to keep them, and its refusal is the one warning.
+   */
+  sendEvents(report) {
+    return reportEvents(report, this.secretKey, { fetchImpl: this.fetchImpl });
   }
   /**
    * How far replay protection actually reaches — `"shared"` (enforced across
@@ -26934,10 +27144,17 @@ var FartherShore = class {
     return null;
   }
   /**
-   * Wait for usage still being delivered, and leave the runtime open, so it
-   * can be called after every request. Use it on a host that freezes or stops
-   * the process once a response is sent and has no keep-alive hook to pass as
-   * `waitUntil`.
+   * Wait for usage and tracked events still being delivered, and leave the
+   * runtime open, so it can be called after every request. Use it on a host
+   * that freezes or stops the process once a response is sent and has no
+   * keep-alive hook to pass as `waitUntil`: `await` it in a `finally` before
+   * your handler returns, so a handler that fails still delivers what it
+   * tracked.
+   *
+   * It waits for what was being delivered when it was called, and for
+   * nothing started later: a handler that tracks and then flushes never waits
+   * on another request. It does not wait for a response to finish either, so
+   * it is safe to await inside a handler.
    *
    * @param options `timeoutMs`: how long to wait, 30 seconds by default.
    * @returns `false` when deliveries were still in flight at the timeout;
@@ -26950,26 +27167,27 @@ var FartherShore = class {
       timer = setTimeout(() => resolve(false), timeoutMs);
     });
     try {
-      return await Promise.race([this.delivered().then(() => true), timedOut]);
+      return await Promise.race([this.inFlight().then(() => true), timedOut]);
     } finally {
       clearTimeout(timer);
     }
   }
-  /** Resolves once no usage is being delivered. One delivery can start another. */
-  async delivered() {
-    while (this.pendingDeliveries.size + this.pendingReports.size > 0) {
-      await Promise.allSettled([
-        ...this.pendingDeliveries,
-        ...this.pendingReports
-      ]);
-    }
+  /** Resolves once what is being delivered now has been. */
+  inFlight() {
+    return Promise.allSettled([
+      ...this.pendingDeliveries,
+      ...this.pendingReports
+    ]);
   }
   /**
-   * Wait for usage still being delivered, then run cleanup hooks in reverse
-   * registration order and report that the backend is stopping.
+   * Wait until nothing at all is being delivered, usage or tracked events,
+   * then run cleanup hooks in reverse registration order and report that the
+   * backend is stopping.
    */
   async shutdown() {
-    await this.delivered();
+    while (this.pendingDeliveries.size + this.pendingReports.size > 0) {
+      await this.inFlight();
+    }
     await this.shutdownManager.shutdown();
   }
   /** Register a cleanup function to run during graceful shutdown. */

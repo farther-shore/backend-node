@@ -129,8 +129,7 @@ var WebhookEventType = {
 };
 var SECRET_KEY_ENV = "FS_SECRET_KEY";
 var PRODUCT_EVENT_LIMITS = {
-  inBandCount: 20,
-  inBandBytes: 8 * 1024,
+  reportCount: 20,
   batchCount: 500,
   batchBytes: 256 * 1024,
   nameChars: 64,

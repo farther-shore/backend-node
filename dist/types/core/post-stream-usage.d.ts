@@ -3,6 +3,10 @@ import { type UsageDeliveryFailure, type UsageDeliveryOptions } from "./usage-de
 export type ReportUsageInput = {
     requestId: string;
     subscriptionId: string;
+    /** The request's customer, route and plan, for analytics. Sent to the gateway only. */
+    subscriberId?: string;
+    routeId?: string;
+    compiledPlanId?: string;
     meters: Record<string, number>;
     /**
      * Where to deliver: the report URL the gateway signed into the request.
@@ -23,6 +27,8 @@ export type ReportUsageInput = {
         meter: string;
         values: Record<string, number>;
         dims?: Record<string, string>;
+        /** Analytics-only text; never rated. */
+        properties?: Record<string, string | boolean>;
     }[];
 };
 export type ReportUsageResult = {

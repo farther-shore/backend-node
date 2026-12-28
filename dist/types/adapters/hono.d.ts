@@ -35,8 +35,10 @@ export type HonoMiddlewareOptions = AdapterOptions;
  * with `{ error: <code> }`.
  *
  * Usage reported (and awaited) before your handler returns rides the response
- * headers. Usage reported later is delivered through the host's
- * `executionCtx.waitUntil` where there is one. An SDK error your handler
+ * headers. Every tracked event, and usage reported after your handler
+ * returns, is delivered through the host's `executionCtx.waitUntil`. Without
+ * it, a host that freezes once it has answered can drop them. An SDK error
+ * your handler
  * throws, such as from `requirePrincipal(c.get("fartherShore"))`, is answered
  * with its status and code. It also answers platform webhooks on
  * `/_fs/webhooks`.
