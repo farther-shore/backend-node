@@ -6,6 +6,15 @@ versions may include breaking changes.
 
 ## [Unreleased]
 
+## [0.36.1] - 2027-01-01
+
+Fixes to the embedded tunnel (`@farthershore/backend/tunnel`). Nothing else changed.
+
+- `status()` and `healthString()` no longer say the tunnel is connected after it has lost every connection. They go back to `spawned` until a connection returns.
+- When the tunnel program is missing or cannot run on this machine, the runner stops once, with an error that says how to fix it. It restarted forever. With `failClosed: true`, `start()` rejects with that error.
+- An explicit `binaryPath` is always the program that runs. The installed one was used instead when both existed, so `expectedBinarySha256` could be checked against the wrong file.
+- Each line the tunnel program logs starts with `[connector]`.
+
 ## [0.36.0] - 2026-12-28
 
 - `ctx.track(name, properties, options)` records an analytics event for the request's customer: `await ctx.track("report.exported", { format: "pdf", pages: 12 })`. Events are never billed and need no declaration. It never throws: what cannot be recorded is left out and a warning says why.

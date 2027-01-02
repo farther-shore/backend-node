@@ -1,8 +1,8 @@
 import { createRequire as __createRequire } from "node:module";const require=__createRequire(import.meta.url);
 var __defProp = Object.defineProperty;
-var __export = (target, all) => {
+var __export = (target2, all) => {
   for (var name in all)
-    __defProp(target, name, { get: all[name], enumerable: true });
+    __defProp(target2, name, { get: all[name], enumerable: true });
 };
 
 // ../tunnel-connector/dist/log-redactor.js
@@ -299,9 +299,9 @@ function resolvePackageBinary(manifestPath) {
   return `${root}${sep}${normalized}`;
 }
 function sha256File(filePath) {
-  const hash2 = createHash("sha256");
-  hash2.update(readFileSync(filePath));
-  return hash2.digest("hex");
+  const hash3 = createHash("sha256");
+  hash3.update(readFileSync(filePath));
+  return hash3.digest("hex");
 }
 function verifyConnectorBinary(binaryPath, options = {}) {
   if (!binaryPath || binaryPath.trim().length === 0) {
@@ -310,7 +310,7 @@ function verifyConnectorBinary(binaryPath, options = {}) {
   const isPathLike = binaryPath.includes("/") || binaryPath.includes("\\") || binaryPath.startsWith(".");
   if (!isPathLike) {
     if (options.expectedSha256) {
-      throw new Error(`Refusing unpinned bare binary "${binaryPath}" when expectedSha256 is required`);
+      throw new Error("Refusing a connector program found by name only when a SHA-256 is required: pass its full path");
     }
     return binaryPath;
   }
@@ -341,7 +341,27 @@ import { spawn as nodeChildSpawn } from "node:child_process";
 var DEFAULT_BASE_BACKOFF_MS = 1e3;
 var DEFAULT_MAX_BACKOFF_MS = 6e4;
 var DEFAULT_SHUTDOWN_GRACE_MS = 5e3;
-var CONNECTED_LOG_PATTERN = /Registered tunnel connection/i;
+var CONNECTED_LOG_PATTERN = /\bRegistered tunnel connection/i;
+var DISCONNECTED_LOG_PATTERN = /Unregistered tunnel connection|Connection terminated|Lost connection with the edge|Serve tunnel error|Retrying connection in up to/i;
+var CONNECTION_INDEX_PATTERN = /\bconnIndex=(\d+)/;
+var UNINDEXED_CONNECTION = "-";
+var DEFAULT_LOG_PREFIX = "[connector]";
+var FATAL_SPAWN_ERROR_CODES = /* @__PURE__ */ new Set([
+  "ENOENT",
+  "EACCES",
+  "EPERM",
+  "ENOEXEC",
+  "ENOTDIR",
+  "EISDIR"
+]);
+var FATAL_SPAWN_MESSAGE = "The connector program is missing or cannot be run on this machine. Reinstall the CLI or SDK for this platform with its optional dependencies, or use the official connector image; nothing is downloaded at run time.";
+function spawnErrorCode(error62) {
+  const code = error62?.code;
+  return typeof code === "string" ? code : null;
+}
+function neutralizeConnectorLogLine(line) {
+  return line.replace(/cloudflared/gi, "connector").replace(/(?:argotunnel|cftunnel|trycloudflare)\.com/gi, "edge").replace(/cloudflare/gi, "edge").replace(/\bargo\b/gi, "edge");
+}
 function computeBackoffDelayMs(attempt, baseMs, maxMs, jitter, random) {
   const exponent = Math.max(0, attempt - 1);
   const capped = Math.min(baseMs * 2 ** exponent, maxMs);
@@ -367,6 +387,10 @@ var ConnectorSupervisor = class {
   onError;
   verifyConnected;
   failClosed;
+  onFatal;
+  logPrefix;
+  fatal = false;
+  pendingSpawnFailure = null;
   baseBackoffMs;
   maxBackoffMs;
   backoffJitter;
@@ -388,6 +412,8 @@ var ConnectorSupervisor = class {
   restartTimer = null;
   signalsBound = false;
   exitWaiters = [];
+  /** Connections the active child currently reports as registered. */
+  liveConnections = /* @__PURE__ */ new Set();
   signalHandler = () => {
     void this.shutdown();
   };
@@ -415,6 +441,8 @@ var ConnectorSupervisor = class {
     this.onError = options.onError;
     this.verifyConnected = options.verifyConnected;
     this.failClosed = options.failClosed ?? false;
+    this.onFatal = options.onFatal;
+    this.logPrefix = options.logPrefix ?? DEFAULT_LOG_PREFIX;
     this.baseBackoffMs = options.baseBackoffMs ?? DEFAULT_BASE_BACKOFF_MS;
     this.maxBackoffMs = options.maxBackoffMs ?? DEFAULT_MAX_BACKOFF_MS;
     this.backoffJitter = options.backoffJitter ?? "equal";
@@ -434,11 +462,28 @@ var ConnectorSupervisor = class {
     if (this.child !== null)
       return;
     this.intentionalStop = false;
+    this.fatal = false;
     this.bindSignals();
     try {
       this.spawnChild();
     } catch (error62) {
       this.handleStartFailure(error62);
+      return;
+    }
+    const spawnFailure = await new Promise((resolve) => {
+      this.pendingSpawnFailure = (error62) => resolve(error62);
+      const proc = globalThis.process;
+      if (proc?.nextTick)
+        proc.nextTick(() => resolve(null));
+      else
+        resolve(null);
+    });
+    this.pendingSpawnFailure = null;
+    if (spawnFailure) {
+      this.unbindSignals();
+      if (this.failClosed)
+        throw spawnFailure;
+      this.onFatal?.(spawnFailure);
     }
   }
   /**
@@ -462,6 +507,7 @@ var ConnectorSupervisor = class {
       this.restartTimer = null;
     }
     this.unbindSignals();
+    const graceMs = typeof this.shutdownGraceMs === "function" ? this.shutdownGraceMs() : this.shutdownGraceMs;
     const child = this.child;
     const generation = this.activeGeneration;
     if (!child) {
@@ -498,7 +544,7 @@ var ConnectorSupervisor = class {
             }
           }
           done();
-        }, this.shutdownGraceMs);
+        }, graceMs);
       });
       try {
         child.kill("SIGTERM");
@@ -550,6 +596,7 @@ var ConnectorSupervisor = class {
       throw error62;
     }
     this.child = child;
+    this.liveConnections = /* @__PURE__ */ new Set();
     this.state = "spawned";
     this.pipeLogs(child, generation);
     child.on("error", (error62) => {
@@ -560,16 +607,15 @@ var ConnectorSupervisor = class {
     });
   }
   resolveAndVerifyBinary() {
-    const located = this.locateBinary();
-    let candidate = located;
-    if (!candidate && this.binaryPath) {
-      candidate = this.binaryPath;
+    let candidate = this.binaryPath ?? null;
+    if (!candidate) {
+      candidate = this.locateBinary();
     }
     if (!candidate && currentConnectorBinaryPackageName() !== null) {
       candidate = DEFAULT_CONNECTOR_BINARY;
     }
     if (!candidate) {
-      throw new Error("Connector binary not found for this platform/arch \u2014 install the platform connector package or supply binaryPath (no binary is downloaded at runtime).");
+      throw new Error("The connector program is not installed for this platform \u2014 reinstall the CLI or SDK with its optional dependencies, use the official connector image, or pass an explicit program path (nothing is downloaded at run time).");
     }
     return verifyConnectorBinary(candidate, {
       expectedSha256: this.expectedBinarySha256,
@@ -578,11 +624,28 @@ var ConnectorSupervisor = class {
   }
   pipeLogs(child, generation) {
     const onLine = (line) => {
-      this.logger(line);
-      if (generation === this.activeGeneration && this.state === "spawned" && CONNECTED_LOG_PATTERN.test(line)) {
-        this.consecutiveFailures = 0;
-        this.state = "connected";
-        this.runVerificationHook(generation);
+      this.logger(`${this.logPrefix} ${neutralizeConnectorLogLine(line)}`);
+      if (generation !== this.activeGeneration)
+        return;
+      const index = CONNECTION_INDEX_PATTERN.exec(line)?.[1] ?? UNINDEXED_CONNECTION;
+      if (CONNECTED_LOG_PATTERN.test(line)) {
+        this.liveConnections.add(index);
+        if (this.state === "spawned") {
+          this.consecutiveFailures = 0;
+          this.state = "connected";
+          this.runVerificationHook(generation);
+        }
+        return;
+      }
+      if (!DISCONNECTED_LOG_PATTERN.test(line))
+        return;
+      if (index === UNINDEXED_CONNECTION)
+        this.liveConnections.clear();
+      else
+        this.liveConnections.delete(index);
+      if (this.liveConnections.size === 0 && (this.state === "connected" || this.state === "verified")) {
+        this.state = "spawned";
+        this.logger(`${this.logPrefix} connection lost; not ready until it is back.`);
       }
     };
     const attach = (stream) => {
@@ -623,6 +686,23 @@ var ConnectorSupervisor = class {
     this.child = null;
     this.cleanupCredential();
     this.flushExitWaiters();
+    if (FATAL_SPAWN_ERROR_CODES.has(spawnErrorCode(error62) ?? "")) {
+      this.fatal = true;
+      this.state = "error";
+      this.lastError = FATAL_SPAWN_MESSAGE;
+      if (this.restartTimer !== null) {
+        this.clearTimeoutFn(this.restartTimer);
+        this.restartTimer = null;
+      }
+      const fatalError = new Error(FATAL_SPAWN_MESSAGE);
+      this.logger(`${this.logPrefix} ${FATAL_SPAWN_MESSAGE}`);
+      this.onError?.(fatalError);
+      if (this.pendingSpawnFailure)
+        this.pendingSpawnFailure(fatalError);
+      else
+        this.onFatal?.(fatalError);
+      return;
+    }
     this.recordError(error62);
     if (this.intentionalStop) {
       this.state = "stopped";
@@ -672,7 +752,7 @@ var ConnectorSupervisor = class {
   }
   handleStartFailure(error62) {
     this.cleanupCredential();
-    this.recordError(error62);
+    this.recordError(FATAL_SPAWN_ERROR_CODES.has(spawnErrorCode(error62) ?? "") ? new Error(FATAL_SPAWN_MESSAGE) : error62);
     this.state = "error";
     this.child = null;
     if (this.failClosed) {
@@ -688,7 +768,7 @@ var ConnectorSupervisor = class {
     }
   }
   redact(text) {
-    return redactSecrets(text, this.redactedSecrets, REDACTED_SECRET);
+    return neutralizeConnectorLogLine(redactSecrets(text, this.redactedSecrets, REDACTED_SECRET));
   }
   cleanupCredential() {
     const handle = this.activeCredential;
@@ -1493,8 +1573,8 @@ function defineLazy(object3, key, getter) {
 function objectClone(obj) {
   return Object.create(Object.getPrototypeOf(obj), Object.getOwnPropertyDescriptors(obj));
 }
-function assignProp(target, prop, value) {
-  Object.defineProperty(target, prop, {
+function assignProp(target2, prop, value) {
+  Object.defineProperty(target2, prop, {
     value,
     writable: true,
     enumerable: true,
@@ -1508,8 +1588,8 @@ function rawShape(def) {
 function sourceShape(schema) {
   return rawShape(schema._zod.def) ?? schema._zod.def.shape;
 }
-function deferProp(target, key, getter) {
-  Object.defineProperty(target, key, {
+function deferProp(target2, key, getter) {
+  Object.defineProperty(target2, key, {
     get() {
       const value = getter();
       assignProp(this, key, value);
@@ -1519,36 +1599,36 @@ function deferProp(target, key, getter) {
     configurable: true
   });
 }
-function putProp(target, key, value) {
-  if (key in target)
-    assignProp(target, key, value);
+function putProp(target2, key, value) {
+  if (key in target2)
+    assignProp(target2, key, value);
   else
-    target[key] = value;
+    target2[key] = value;
 }
-function mirrorShape(target, source, keys2, wrap) {
+function mirrorShape(target2, source, keys2, wrap) {
   const raw = sourceShape(source);
   for (const key of keys2) {
     const desc = Object.getOwnPropertyDescriptor(raw, key);
     if (!desc.enumerable)
       continue;
     if (desc.get) {
-      deferProp(target, key, () => {
+      deferProp(target2, key, () => {
         const value = source._zod.def.shape[key];
         return wrap ? wrap(value, key) : value;
       });
     } else
-      putProp(target, key, wrap ? wrap(desc.value, key) : desc.value);
+      putProp(target2, key, wrap ? wrap(desc.value, key) : desc.value);
   }
 }
-function mirrorProps(target, source) {
+function mirrorProps(target2, source) {
   for (const key of Reflect.ownKeys(source)) {
     const desc = Object.getOwnPropertyDescriptor(source, key);
     if (!desc.enumerable)
       continue;
     if (desc.get)
-      deferProp(target, key, () => source[key]);
+      deferProp(target2, key, () => source[key]);
     else
-      putProp(target, key, desc.value);
+      putProp(target2, key, desc.value);
   }
 }
 function mergeDefs(...defs) {
@@ -1727,35 +1807,35 @@ function normalizeParams(_params) {
   return params;
 }
 function createTransparentProxy(getter) {
-  let target;
+  let target2;
   return new Proxy({}, {
     get(_, prop, receiver) {
-      target ?? (target = getter());
-      return Reflect.get(target, prop, receiver);
+      target2 ?? (target2 = getter());
+      return Reflect.get(target2, prop, receiver);
     },
     set(_, prop, value, receiver) {
-      target ?? (target = getter());
-      return Reflect.set(target, prop, value, receiver);
+      target2 ?? (target2 = getter());
+      return Reflect.set(target2, prop, value, receiver);
     },
     has(_, prop) {
-      target ?? (target = getter());
-      return Reflect.has(target, prop);
+      target2 ?? (target2 = getter());
+      return Reflect.has(target2, prop);
     },
     deleteProperty(_, prop) {
-      target ?? (target = getter());
-      return Reflect.deleteProperty(target, prop);
+      target2 ?? (target2 = getter());
+      return Reflect.deleteProperty(target2, prop);
     },
     ownKeys(_) {
-      target ?? (target = getter());
-      return Reflect.ownKeys(target);
+      target2 ?? (target2 = getter());
+      return Reflect.ownKeys(target2);
     },
     getOwnPropertyDescriptor(_, prop) {
-      target ?? (target = getter());
-      return Reflect.getOwnPropertyDescriptor(target, prop);
+      target2 ?? (target2 = getter());
+      return Reflect.getOwnPropertyDescriptor(target2, prop);
     },
     defineProperty(_, prop, descriptor) {
-      target ?? (target = getter());
-      return Reflect.defineProperty(target, prop, descriptor);
+      target2 ?? (target2 = getter());
+      return Reflect.defineProperty(target2, prop, descriptor);
     }
   });
 }
@@ -1972,14 +2052,14 @@ function codePointLength(str) {
   const units = str.length;
   if (!highSurrogate.test(str))
     return units;
-  let count = units;
+  let count3 = units;
   for (let i = 0; i < units - 1; i++) {
     if ((str.charCodeAt(i) & 64512) === 55296 && (str.charCodeAt(i + 1) & 64512) === 56320) {
-      count--;
+      count3--;
       i++;
     }
   }
-  return count;
+  return count3;
 }
 function getLengthableOrigin(input2) {
   if (Array.isArray(input2))
@@ -2238,10 +2318,10 @@ function $constructor(name, initializer3, proto, params) {
       let up = own2;
       while (up && up !== ctorProto)
         up = Object.getPrototypeOf(up);
-      const target = up ?? own2;
-      if (!initialized.has(target)) {
-        initialized.add(target);
-        members(target, protoMembers);
+      const target2 = up ?? own2;
+      if (!initialized.has(target2)) {
+        initialized.add(target2);
+        members(target2, protoMembers);
       }
     }
     const proto2 = _.prototype;
@@ -6363,8 +6443,8 @@ function az_default() {
 }
 
 // ../../node_modules/.pnpm/zod@4.6.7_patch_hash=597ab006bbb980f37ab49f210d34b83ef3a54a25a75bfaa13246766e745b7800/node_modules/zod/v4/locales/be.js
-function getBelarusianPlural(count, one, few, many) {
-  const absCount = Math.abs(count);
+function getBelarusianPlural(count3, one, few, many) {
+  const absCount = Math.abs(count3);
   const lastDigit = absCount % 10;
   const lastTwoDigits = absCount % 100;
   if (lastTwoDigits >= 11 && lastTwoDigits <= 19) {
@@ -9011,8 +9091,8 @@ function hu_default() {
 }
 
 // ../../node_modules/.pnpm/zod@4.6.7_patch_hash=597ab006bbb980f37ab49f210d34b83ef3a54a25a75bfaa13246766e745b7800/node_modules/zod/v4/locales/hy.js
-function getArmenianPlural(count, one, many) {
-  return Math.abs(count) === 1 ? one : many;
+function getArmenianPlural(count3, one, many) {
+  return Math.abs(count3) === 1 ? one : many;
 }
 function withDefiniteArticle(word) {
   if (!word)
@@ -11750,8 +11830,8 @@ function ro_default() {
 }
 
 // ../../node_modules/.pnpm/zod@4.6.7_patch_hash=597ab006bbb980f37ab49f210d34b83ef3a54a25a75bfaa13246766e745b7800/node_modules/zod/v4/locales/ru.js
-function getRussianPlural(count, one, few, many) {
-  const absCount = Math.abs(count);
+function getRussianPlural(count3, one, few, many) {
+  const absCount = Math.abs(count3);
   const lastDigit = absCount % 10;
   const lastTwoDigits = absCount % 100;
   if (lastTwoDigits >= 11 && lastTwoDigits <= 19) {
@@ -13754,8 +13834,8 @@ function withParser(schema, parser) {
     installCompiledUserMethods(clone2, schema, parser);
   return clone2;
 }
-function installCompiledUserMethods(target, source, parser) {
-  const targetAny = target;
+function installCompiledUserMethods(target2, source, parser) {
+  const targetAny = target2;
   const sourceAny = source;
   if (typeof sourceAny.safeParse === "function") {
     const originalSafeParse = sourceAny.safeParse;
@@ -16358,26 +16438,26 @@ function _stringFormat(Class2, format, fnOrRegex, _params = {}) {
 }
 
 // ../../node_modules/.pnpm/zod@4.6.7_patch_hash=597ab006bbb980f37ab49f210d34b83ef3a54a25a75bfaa13246766e745b7800/node_modules/zod/v4/core/to-json-schema.js
-function assignProps(target, ...sources) {
+function assignProps(target2, ...sources) {
   for (const source of sources) {
     for (const key of Reflect.ownKeys(source)) {
       if (Object.prototype.propertyIsEnumerable.call(source, key)) {
-        assignProp(target, key, source[key]);
+        assignProp(target2, key, source[key]);
       }
     }
   }
-  return target;
+  return target2;
 }
 function initializeContext(params) {
-  let target = params?.target ?? "draft-2020-12";
-  if (target === "draft-4")
-    target = "draft-04";
-  if (target === "draft-7")
-    target = "draft-07";
+  let target2 = params?.target ?? "draft-2020-12";
+  if (target2 === "draft-4")
+    target2 = "draft-04";
+  if (target2 === "draft-7")
+    target2 = "draft-07";
   return {
     processors: params.processors ?? {},
     metadataRegistry: params?.metadata ?? globalRegistry,
-    target,
+    target: target2,
     unrepresentable: params?.unrepresentable ?? "throw",
     override: params?.override ?? (() => {
     }),
@@ -16880,8 +16960,8 @@ var createToJSONSchemaMethod = (schema, processors = {}) => (params) => {
   return finalize(ctx, schema);
 };
 var createStandardJSONSchemaMethod = (schema, io, processors = {}) => (params) => {
-  const { libraryOptions, target } = params ?? {};
-  const ctx = initializeContext({ ...libraryOptions ?? {}, target, io, processors });
+  const { libraryOptions, target: target2 } = params ?? {};
+  const ctx = initializeContext({ ...libraryOptions ?? {}, target: target2, io, processors });
   processSchema(schema, ctx);
   extractDefs(ctx, schema);
   return finalize(ctx, schema);
@@ -18075,8 +18155,8 @@ var ZodType = /* @__PURE__ */ $constructor("ZodType", (inst, def) => {
   catch(params) {
     return _catch2(this, params);
   },
-  pipe(target) {
-    return pipe(this, target);
+  pipe(target2) {
+    return pipe(this, target2);
   },
   readonly() {
     return readonly(this);
@@ -20777,6 +20857,33 @@ var constraintSpecSchema = external_exports.discriminatedUnion("kind", [
   capacitySchema
 ]);
 
+// ../contracts/dist/routes/match.js
+var GREEDY_REST_SEGMENT = "{__fs_rest}";
+function routeParamName(segment) {
+  if (segment.startsWith(":"))
+    return segment.slice(1);
+  if (segment.startsWith("{") && segment.endsWith("}"))
+    return segment.slice(1, -1);
+  if (segment.startsWith("[") && segment.endsWith("]"))
+    return segment.slice(1, -1);
+  return void 0;
+}
+function canonicalizeScopeEndpoint(method, path) {
+  const canonicalPath = path.split("/").map((seg, idx) => {
+    if (idx === 0)
+      return seg;
+    if (seg === "**" || seg === GREEDY_REST_SEGMENT)
+      return "**";
+    if (seg === "*" || routeParamName(seg) !== void 0)
+      return "*";
+    return seg;
+  }).join("/");
+  return `${method.toUpperCase()} ${canonicalPath}`;
+}
+function stableRouteScopeId(route) {
+  return route.actionId ?? canonicalizeScopeEndpoint(route.method, route.path);
+}
+
 // ../contracts/dist/commerce/shared.js
 var stableCommerceKeySchema = external_exports.string().min(1).max(128).refine((value) => value === value.trim(), "must not have outer whitespace");
 var stableCommerceIdSchema = external_exports.string().min(1).max(256).refine((value) => value === value.trim(), "must not have outer whitespace");
@@ -20786,7 +20893,14 @@ function isServedRouteKey(value) {
   return SERVED_ROUTE_KEY_ENDPOINT.test(value) || SERVED_ROUTE_KEY_ACTION_ID.test(value);
 }
 var servedRouteKeySchema = stableCommerceKeySchema.refine(isServedRouteKey, 'served route key must be "<METHOD> <path>" (gateway route id) or an explicit action id');
+var BACKGROUND_USAGE_KEY_PREFIX = "background.";
 var backgroundUsageKeySchema = external_exports.string().regex(/^[a-z0-9][a-z0-9_-]{0,63}$/);
+function isBackgroundUsageRouteKey(routeKey) {
+  return routeKey.startsWith(BACKGROUND_USAGE_KEY_PREFIX);
+}
+function backgroundUsageKeyOf(routeKey) {
+  return routeKey.slice(BACKGROUND_USAGE_KEY_PREFIX.length);
+}
 var sha256HashSchema = external_exports.string().regex(/^sha256_[0-9a-f]{64}$/);
 var compiledPlanSetIdSchema = external_exports.string().regex(/^cps_sha256_[0-9a-f]{64}$/);
 var commercialReleaseVersionIdSchema = external_exports.string().regex(/^crv_sha256_[0-9a-f]{64}$/);
@@ -21555,6 +21669,20 @@ var NON_LANGUAGE = new Set(DOCS_NON_LANGUAGE_TABS);
 // ../contracts/dist/docs-code-samples.js
 var DOCS_SKELETON_MAX_BYTES = 16 * 1024;
 
+// ../contracts/dist/metering.js
+var TOKEN_CATEGORIES = [
+  "input",
+  "output",
+  "total",
+  "cached_read_input",
+  "cache_creation_input",
+  "context",
+  "max_output",
+  "estimated_output",
+  "actual_output",
+  "streaming_output"
+];
+
 // ../contracts/dist/runtime.js
 var FS_SECRET_KEY_ENV = "FS_SECRET_KEY";
 var SECRET_KEY_PREFIXES = {
@@ -21630,8 +21758,16 @@ var ED25519_SEED_PKCS8_PREFIX = new Uint8Array([
 ]);
 
 // ../contracts/dist/ephemeral-relay.js
+var ephemeralRelayErrorSchema = external_exports.enum([
+  "offline",
+  "timeout",
+  "overloaded",
+  "invalid_response",
+  "response_too_large",
+  "payload_too_large",
+  "tombstoned"
+]);
 var EPHEMERAL_RELAY_LEASE_MS = 15 * 60 * 1e3;
-var EPHEMERAL_RELAY_IDLE_TIMEOUT_MS = 30 * 60 * 1e3;
 var EPHEMERAL_RELAY_MAX_BODY_BYTES = 8 * 1024 * 1024;
 var ephemeralRelayTombstoneReasonSchema = external_exports.enum([
   "environment_deleted",
@@ -21668,6 +21804,15 @@ var ephemeralRelayTombstoneRequestSchema = external_exports.object({
   environmentEpoch: external_exports.number().int().positive(),
   reason: ephemeralRelayTombstoneReasonSchema
 }).strict();
+var ephemeralRelayDisconnectRequestSchema = external_exports.object({
+  businessId: external_exports.string().min(1),
+  environmentId: external_exports.string().min(1).refine((v) => !FORBIDDEN_ENV_TOKENS.has(v.trim().toLowerCase()), {
+    message: "Disconnect target must be a concrete non-production environment."
+  }),
+  environmentEpoch: external_exports.number().int().positive(),
+  /** The revoked secret key: the `keyId` its connect grants carry. */
+  keyId: external_exports.string().min(1).max(200)
+}).strict();
 var ephemeralRelayFrameSchema = external_exports.discriminatedUnion("type", [
   external_exports.object({
     type: external_exports.literal("request"),
@@ -21682,7 +21827,22 @@ var ephemeralRelayFrameSchema = external_exports.discriminatedUnion("type", [
     id: external_exports.string().min(1),
     status: external_exports.number().int().min(100).max(599),
     headers: external_exports.record(external_exports.string(), external_exports.string()),
+    /**
+     * Headers that occur more than once (`set-cookie`), one entry per
+     * occurrence. A name listed here replaces the same name in `headers`.
+     * Send it only to a relay that announced
+     * `EPHEMERAL_RELAY_CAPABILITY.MULTI_VALUE_HEADERS`.
+     */
+    multiValueHeaders: external_exports.record(external_exports.string(), external_exports.array(external_exports.string())).optional(),
     bodyBase64: external_exports.string()
+  }).strict(),
+  /**
+   * Relay → client, once, right after the socket is accepted. A client that
+   * predates it fails to parse the frame and ignores it.
+   */
+  external_exports.object({
+    type: external_exports.literal("hello"),
+    capabilities: external_exports.array(external_exports.string())
   }).strict(),
   external_exports.object({
     type: external_exports.literal("ping"),
@@ -21970,6 +22130,105 @@ var legalObligationErrorDetailsSchema = external_exports.object({
   unmet: external_exports.array(unmetLegalObligationSchema).min(1)
 }).strict();
 
+// ../contracts/dist/commerce/contract-comparison.js
+import { createHash as createHash2 } from "node:crypto";
+
+// ../contracts/dist/canonical-json.js
+function canonicalize(value) {
+  return stringify(value);
+}
+function stringify(value) {
+  if (value === null)
+    return "null";
+  if (value === true)
+    return "true";
+  if (value === false)
+    return "false";
+  if (typeof value === "number") {
+    if (!Number.isFinite(value)) {
+      throw new Error(`canonicalize: non-finite number (${value}) is not valid JSON`);
+    }
+    return JSON.stringify(value);
+  }
+  if (typeof value === "string") {
+    return JSON.stringify(value);
+  }
+  if (Array.isArray(value)) {
+    if (value.length === 0)
+      return "[]";
+    const items = value.map(stringify);
+    return `[${items.join(",")}]`;
+  }
+  if (typeof value === "object") {
+    const obj = value;
+    const keys2 = Object.keys(obj).sort();
+    if (keys2.length === 0)
+      return "{}";
+    const parts = [];
+    for (const k of keys2) {
+      const v = obj[k];
+      if (v === void 0) {
+        continue;
+      }
+      parts.push(`${JSON.stringify(k)}:${stringify(v)}`);
+    }
+    return `{${parts.join(",")}}`;
+  }
+  throw new Error(`canonicalize: unsupported value type (${typeof value}); only JSON-serializable values are allowed`);
+}
+
+// ../contracts/dist/commerce/contract-comparison.js
+var hash2 = external_exports.string().regex(/^[a-f0-9]{64}$/);
+var contractCommitSchema = external_exports.string().regex(/^[a-f0-9]{40}$/);
+var contractDifferenceSchema = external_exports.strictObject({
+  version: external_exports.literal(1),
+  digest: hash2,
+  changes: external_exports.array(external_exports.strictObject({
+    path: external_exports.array(external_exports.string()),
+    from: external_exports.unknown().optional(),
+    to: external_exports.unknown().optional()
+  }))
+});
+var count = external_exports.int().nonnegative();
+var contractImpactSchema = external_exports.strictObject({
+  plans: external_exports.array(external_exports.strictObject({
+    planKey: external_exports.string(),
+    immediate: count,
+    period_end: count,
+    afterNotice: count,
+    aliased: count,
+    routeAccessLost: count,
+    openCheckoutsToExpire: count,
+    openCheckoutsRetained: count
+  })),
+  // Present when the effect on customers could not be worked out. Lists who is
+  // on each plan today; publishing then needs explicit consent.
+  unverified: external_exports.array(external_exports.strictObject({ planKey: external_exports.string(), subscribers: count })).optional()
+});
+var target = {
+  commit: contractCommitSchema,
+  aheadOfCode: external_exports.boolean(),
+  productionRevisionId: external_exports.int().positive()
+};
+var contractComparisonSchema = external_exports.union([
+  external_exports.strictObject({
+    ...target,
+    exact: external_exports.boolean(),
+    difference: contractDifferenceSchema,
+    differenceDigest: hash2
+  }).refine(({ exact, difference, differenceDigest }) => {
+    const { digest, ...document } = difference;
+    return (!exact || document.changes.length === 0) && document.changes.every((c) => c.from !== void 0 || c.to !== void 0) && digest === differenceDigest && digest === createHash2("sha256").update(canonicalize(document)).digest("hex");
+  }),
+  // No retained proof for this commit. An empty difference would imply a comparison.
+  external_exports.strictObject({
+    ...target,
+    exact: external_exports.null(),
+    difference: external_exports.null(),
+    differenceDigest: external_exports.null()
+  })
+]);
+
 // ../contracts/dist/seller-identity.js
 var publicText = (max) => external_exports.string().min(1).max(max).refine((value) => value.trim() === value && !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(value), "Use text without surrounding whitespace or control characters");
 var countryCodes = new Set("AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BV BW BY BZ CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EG EH ER ES ET FI FJ FK FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY HK HM HN HR HT HU ID IE IL IM IN IO IQ IR IS IT JE JM JO JP KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MF MG MH MK ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ NA NC NE NF NG NI NL NO NP NR NU NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS YE YT ZA ZM ZW".split(" "));
@@ -21999,6 +22258,24 @@ var offsetPaginationSchema = external_exports.object({
   offset: external_exports.number().int().min(0),
   hasMore: external_exports.boolean()
 }).strict();
+var ENVIRONMENT_CONTRACT_STATES = [
+  /** A built contract is accepted: the environment can serve. */
+  "ready",
+  /** No contract yet; its first build is running. */
+  "building",
+  /** No contract: the latest build failed. `reason` says why. */
+  "failed",
+  /** No contract and no build on record. Push to the branch to build one. */
+  "missing"
+];
+var businessEnvironmentContractSchema = external_exports.object({
+  state: external_exports.enum(ENVIRONMENT_CONTRACT_STATES),
+  /**
+   * Why the contract is not ready, or, for a `ready` one, why its latest
+   * build is not what it serves. Null when there is nothing to say.
+   */
+  reason: external_exports.string().nullable()
+}).strict();
 var businessEnvironmentResponseSchema = external_exports.object({
   id: external_exports.string(),
   name: external_exports.string(),
@@ -22010,7 +22287,9 @@ var businessEnvironmentResponseSchema = external_exports.object({
   portalHostname: external_exports.string().nullable(),
   /** Lifecycle status; `ACTIVE` today. Handle unknown values explicitly. */
   status: external_exports.string(),
-  secretInheritanceUnavailableReason: external_exports.string().nullable().optional()
+  secretInheritanceUnavailableReason: external_exports.string().nullable().optional(),
+  /** Present on `GET /businesses/:id/environments`. */
+  contract: businessEnvironmentContractSchema.optional()
 }).strict();
 var businessEnvironmentListResponseSchema = external_exports.object({
   data: external_exports.array(businessEnvironmentResponseSchema),
@@ -22033,6 +22312,24 @@ var ENVIRONMENT_CLEANUP_STEPS = [
 var environmentCleanupFailedDetailsSchema = external_exports.object({
   failures: external_exports.array(external_exports.object({ step: external_exports.enum(ENVIRONMENT_CLEANUP_STEPS) }).strict())
 }).strict();
+
+// ../contracts/dist/commerce/money.js
+var RECURRING_FEE_LIMIT_MESSAGE = "A recurring fee cannot exceed 2,147,483,647 cents ($21,474,836.47).";
+var recurringFeeMinorSchema = external_exports.int().nonnegative().max(2147483647, RECURRING_FEE_LIMIT_MESSAGE);
+var MAX_LEDGER_NANOS = (1n << 63n) - 1n;
+var MONETARY_AMOUNT_OUT_OF_DOMAIN = "MONETARY_AMOUNT_OUT_OF_DOMAIN";
+var AMOUNT_DOMAIN_MESSAGE = "monetary amount exceeds the non-negative signed-int64 nanodollar domain";
+var amountNanosDecimalSchema = external_exports.string().regex(/^(0|[1-9][0-9]*)$/).max(19).superRefine((value, ctx) => {
+  if (!/^(0|[1-9][0-9]*)$/.test(value))
+    return;
+  if (BigInt(value) > MAX_LEDGER_NANOS) {
+    ctx.addIssue({
+      code: external_exports.ZodIssueCode.custom,
+      message: AMOUNT_DOMAIN_MESSAGE,
+      params: { code: MONETARY_AMOUNT_OUT_OF_DOMAIN }
+    });
+  }
+});
 
 // ../contracts/dist/plans/limit-window.js
 var namedWindowSchema = external_exports.object({
@@ -22479,8 +22776,8 @@ var frontendIntegrationOperationSchema = external_exports.object({
 }).strict();
 var frontendIntegrationOperationsSchema = external_exports.array(frontendIntegrationOperationSchema).min(1).max(100).superRefine((operations, ctx) => {
   const seen = /* @__PURE__ */ new Set();
-  for (const [index, operation2] of operations.entries()) {
-    const key = `${operation2.method} ${operation2.path}`;
+  for (const [index, operation3] of operations.entries()) {
+    const key = `${operation3.method} ${operation3.path}`;
     if (seen.has(key))
       ctx.addIssue({
         code: "custom",
@@ -22505,8 +22802,8 @@ var frontendIntegrationShape = external_exports.object({
 }).strict().superRefine((integration, ctx) => {
   if (integration.injection.location !== "header")
     return;
-  for (const [index, operation2] of integration.request.operations.entries()) {
-    if (operation2.headers.includes(integration.injection.name))
+  for (const [index, operation3] of integration.request.operations.entries()) {
+    if (operation3.headers.includes(integration.injection.name))
       ctx.addIssue({
         code: "custom",
         path: ["request", "operations", index, "headers"],
@@ -22579,7 +22876,7 @@ var namedIntegrationRequestEnvelopeSchema = external_exports.object({
 var billingKnobsShape = {
   /** Structural per-dimension aggregation semantics — no money. */
   meters: external_exports.array(meterSchema).default([]),
-  recurring_fee_cents: external_exports.number().int().nonnegative().default(0),
+  recurring_fee_cents: recurringFeeMinorSchema.default(0),
   /** Billing cadence (`month` / `year`). Drives the Stripe price
    *  `recurring.interval` and the entitlement billing-period window. Absent
    *  means the spec does not state one: a top-up-only plan has no period at
@@ -22672,6 +22969,7 @@ var planSpecObjectSchema = external_exports.object({
     strategy: external_exports.enum(["auto", "explicit", "block"]).default("auto")
   }).optional()
 }).strict();
+var planSpecSchema = planSpecObjectSchema;
 
 // ../contracts/dist/business-response.js
 var PREVIEW_ENV_TRIGGERS = [
@@ -22756,7 +23054,8 @@ var businessResponseSchema = external_exports.object({
   docsEnabled: external_exports.boolean(),
   /** Whether the business is listed on its organization's public page. */
   listedOnOrganizationPage: external_exports.boolean(),
-  /** Managed roles and permissions for subscribers, business-wide. */
+  /** Read-only. Turns on the first time the business declares a route
+   *  permission (a permission-carrying group) and never turns off. */
   rbacEnabled: external_exports.boolean(),
   meters: external_exports.array(businessMeterResponseSchema),
   /**
@@ -22783,6 +23082,8 @@ var businessResponseSchema = external_exports.object({
   previewEnvTrigger: external_exports.enum(PREVIEW_ENV_TRIGGERS),
   /** Release tags are `<prefix>X.Y.Z`; `v` by default, may be empty. */
   releaseTagPrefix: external_exports.string(),
+  /** Whether automation may publish releases on GitHub; false by default. */
+  allowAutomatedGithubReleases: external_exports.boolean(),
   createdAt: external_exports.iso.datetime(),
   updatedAt: external_exports.iso.datetime()
 }).strict();
@@ -22799,15 +23100,6 @@ var managementBusinessListResponseSchema = external_exports.object({
   data: external_exports.array(businessResponseSchema),
   total: external_exports.number().int()
 }).strict();
-var issuedDefaultKeySchema = external_exports.object({
-  /** The key's id, for `backends keys rotate`. */
-  id: external_exports.string(),
-  lastFour: external_exports.string().length(4),
-  /** Set this in the backend environment. */
-  envVars: external_exports.tuple([external_exports.literal(FS_SECRET_KEY_ENV)]),
-  /** One-time plaintext key. It is never returned again. */
-  token: external_exports.string()
-}).strict();
 var businessCreateResponseSchema = external_exports.object({
   business: businessResponseSchema,
   repo: external_exports.object({
@@ -22818,14 +23110,16 @@ var businessCreateResponseSchema = external_exports.object({
   agent: external_exports.object({
     instructions: external_exports.string(),
     agentsMdUrl: external_exports.string()
-  }).strict(),
-  /**
-   * The business's default key (every environment, every runtime
-   * operation), shown exactly once. Set it as FS_SECRET_KEY in your backend.
-   */
-  defaultKey: issuedDefaultKeySchema.optional()
+  }).strict()
 }).strict();
 var publishReleaseResponseSchema = external_exports.object({
+  reviewDigest: external_exports.string().regex(/^[a-f0-9]{64}$/),
+  pendingChanges: external_exports.strictObject({
+    base: contractCommitSchema,
+    files: external_exports.array(external_exports.string()),
+    difference: contractDifferenceSchema,
+    impact: contractImpactSchema
+  }).optional(),
   compilationRecordId: external_exports.string().nullable(),
   /** Highest prior real version, or null on the first release. */
   previousVersion: external_exports.string().nullable(),
@@ -23568,7 +23862,7 @@ function billingPlanCanCharge(plan, pricingFamilies) {
   }) || array2(funding.included).length > 0 || array2(funding.topUps).length > 0;
 }
 function validateBillingComponentGraph(manifestV2) {
-  const manifest = object2(manifestV2), billing = object2(manifest.billing);
+  const manifest = object2(manifestV2), billing2 = object2(manifest.billing);
   const diagnostics = [];
   const add = (code, path, message, correction) => {
     diagnostics.push({
@@ -23578,7 +23872,7 @@ function validateBillingComponentGraph(manifestV2) {
       correction: correction ?? corrections[code]
     });
   };
-  const mode = billing.mode === "periodic" ? "periodic" : billing.mode === "credits_only" ? "credits_only" : void 0;
+  const mode = billing2.mode === "periodic" ? "periodic" : billing2.mode === "credits_only" ? "credits_only" : void 0;
   const permissions2 = mode === void 0 ? void 0 : billingCapabilities.modes[mode];
   const offerings = nodes(manifest.offerings), families = nodes(manifest.pricingFamilies), topUps = nodes(manifest.topUps);
   const byKey = (entries, key) => entries.find((entry) => entry.key === key);
@@ -23587,7 +23881,7 @@ function validateBillingComponentGraph(manifestV2) {
     const subUnits = parseUsageUnitDecimal(value, scale);
     return subUnits !== null && subUnits > 0n;
   };
-  const usageUnit = object2(billing.usageUnit);
+  const usageUnit = object2(billing2.usageUnit);
   if (usageUnit.kind === "money" && !isIso4217CurrencyCode(usageUnit.code))
     add("USAGE_UNIT_CURRENCY_UNKNOWN", "billing.usageUnit.code", `"${String(usageUnit.code)}" is not an ISO 4217 currency code.`, currencyCodeCorrection(usageUnit.code));
   const chargeCurrencyMismatch = usageUnit.kind === "money" && typeof usageUnit.code === "string" && usageUnit.code !== "usd" ? usageUnit.code.toUpperCase() : void 0;
@@ -23609,7 +23903,7 @@ function validateBillingComponentGraph(manifestV2) {
     });
     if (has(work, "cost")) {
       const cost = object2(work.cost);
-      if (!unitEqual(cost.unit, billing.usageUnit))
+      if (!unitEqual(cost.unit, billing2.usageUnit))
         add("USAGE_UNIT_MISMATCH", `${path}.cost.unit`);
       if (cost.mode === "declared" && !positiveAtScale(cost.amount))
         add("COST_AMOUNT_INVALID", `${path}.cost.amount`, `A fixed cost must be greater than zero with at most ${scale} decimal places.`);
@@ -23633,7 +23927,7 @@ function validateBillingComponentGraph(manifestV2) {
     if (offering === void 0)
       add("UNKNOWN_FIELD", `${path}.offeringKey`, "Unknown offering reference.");
     nodes(source.catalog).forEach((entry, index) => {
-      if (has(entry, "unit") && !unitEqual(entry.unit, billing.usageUnit))
+      if (has(entry, "unit") && !unitEqual(entry.unit, billing2.usageUnit))
         add("USAGE_UNIT_MISMATCH", `${path}.source.catalog[${index}].unit`);
       const tiers = object2(entry.tiers);
       if (tiers.strategy !== void 0 && tiers.strategy !== "graduated")
@@ -23642,7 +23936,7 @@ function validateBillingComponentGraph(manifestV2) {
   }
   for (const topUp of topUps) {
     const path = `topUps.${String(topUp.key)}`;
-    if (!unitEqual(object2(topUp.grant).unit, billing.usageUnit))
+    if (!unitEqual(object2(topUp.grant).unit, billing2.usageUnit))
       add("USAGE_UNIT_MISMATCH", `${path}.grant.unit`);
     const grant = object2(topUp.grant);
     if (chargeCurrencyMismatch !== void 0)
@@ -23665,7 +23959,7 @@ function validateBillingComponentGraph(manifestV2) {
   const plans = nodes(manifest.plans);
   let firstFloor;
   for (const plan of plans) {
-    const path = `plans.${String(plan.key)}`, funding = object2(plan.funding), lifecycle = object2(plan.lifecycle);
+    const path = `plans.${String(plan.key)}`, funding = object2(plan.funding), lifecycle2 = object2(plan.lifecycle);
     const grants = nodes(plan.grants).map((grant) => grant.offeringKey);
     const selected = array2(plan.usagePricing).map((key, index) => {
       const family = byKey(families, key);
@@ -23690,7 +23984,7 @@ function validateBillingComponentGraph(manifestV2) {
       priceMismatch(`${path}.recurringFee`, "A recurring fee");
     if (has(plan, "recurringFee") && object2(plan.recurringFee).usdMinor === 0)
       add("RECURRING_FEE_MUST_BE_POSITIVE", `${path}.recurringFee.usdMinor`, "A recurring fee must be greater than zero.");
-    if (has(lifecycle, "trialDays")) {
+    if (has(lifecycle2, "trialDays")) {
       if (permissions2?.trial === false)
         add("MODE_FORBIDS_TRIAL", `${path}.lifecycle.trialDays`);
       if (!has(plan, "recurringFee"))
@@ -23724,7 +24018,7 @@ function validateBillingComponentGraph(manifestV2) {
       add("NO_FEE_PERIOD_PRICING_WITH_TOP_UPS", `${path}.funding.topUps`);
     nodes(funding.included).forEach((grant, index) => {
       const grantPath = `${path}.funding.included[${index}]`;
-      if (!unitEqual(grant.unit, billing.usageUnit))
+      if (!unitEqual(grant.unit, billing2.usageUnit))
         add("USAGE_UNIT_MISMATCH", `${grantPath}.unit`);
       if (grant.cadence === "membership_period") {
         if (permissions2?.periodGrant === false)
@@ -23735,7 +24029,7 @@ function validateBillingComponentGraph(manifestV2) {
       if (["expires", "expiry", "rollover"].some((key) => has(grant, key)))
         add("INCLUDED_GRANT_MUST_EXPIRE", grantPath);
     });
-    const fundedInUsageUnit = nodes(funding.included).some((grant) => unitEqual(grant.unit, billing.usageUnit)) || array2(funding.topUps).some((key) => unitEqual(object2(byKey(topUps, key)?.grant).unit, billing.usageUnit));
+    const fundedInUsageUnit = nodes(funding.included).some((grant) => unitEqual(grant.unit, billing2.usageUnit)) || array2(funding.topUps).some((key) => unitEqual(object2(byKey(topUps, key)?.grant).unit, billing2.usageUnit));
     for (const offeringKey of grants) {
       const work = object2(byKey(offerings, offeringKey)?.work);
       if (!has(work, "cost") || fundedInUsageUnit)
@@ -24669,20 +24963,24 @@ var billingPricingFamilySchema = external_exports.object({
   timing: external_exports.enum(["admission", "billing_period"]).optional()
 }).strict();
 var TOP_UP_MIN_PRICE_USD_MINOR = 100;
+var TOP_UP_MAX_PRICE_USD_MINOR = 1e5;
 var MAX_TRIAL_DAYS = 730;
 var TRIAL_USAGE_MODES = ["capped", "unlimited"];
+var topUpPriceUsdMinorSchema = external_exports.number().int().safe().min(TOP_UP_MIN_PRICE_USD_MINOR, "A top-up price must be at least $1.00.");
+var TOP_UP_MAX_PRICE_MESSAGE = "A top-up price cannot exceed $1,000.00.";
+var acceptedTopUpPriceUsdMinorSchema = topUpPriceUsdMinorSchema.max(TOP_UP_MAX_PRICE_USD_MINOR, TOP_UP_MAX_PRICE_MESSAGE);
 var billingTopUpSchema = external_exports.object({
   key: stableCommerceKeySchema,
   // Top-up checkout refuses amounts under 100 minor units, so a cheaper
   // pack could never be sold.
-  priceUsdMinor: external_exports.number().int().safe().min(TOP_UP_MIN_PRICE_USD_MINOR, "A top-up price must be at least $1.00."),
+  priceUsdMinor: topUpPriceUsdMinorSchema,
   grant: external_exports.object({ unit: billingUsageUnitSchema, amount: usageUnitDecimalSchema }).strict(),
   usage: keys.min(1)
 }).strict();
 var billingPlanSchema = external_exports.object({
   key: stableCommerceKeySchema,
   recurringFee: external_exports.object({
-    usdMinor: external_exports.number().int().nonnegative().safe(),
+    usdMinor: recurringFeeMinorSchema,
     interval: external_exports.enum(["month", "year"])
   }).strict().optional(),
   grants: external_exports.array(external_exports.object({
@@ -24733,7 +25031,16 @@ var commerceManifestV2BaseSchema = external_exports.object({
     postStream: meteringBinding.shape.postStream
   }).strict())
 }).strict();
-var commerceManifestV2Schema = commerceManifestV2BaseSchema.superRefine((manifest, ctx) => {
+var refineCommerceManifest = (accepting) => (manifest, ctx) => {
+  if (accepting)
+    manifest.topUps.forEach((topUp, index) => {
+      if (topUp.priceUsdMinor > TOP_UP_MAX_PRICE_USD_MINOR)
+        addCommerceIssue(ctx, TOP_UP_MAX_PRICE_MESSAGE, [
+          "topUps",
+          index,
+          "priceUsdMinor"
+        ]);
+    });
   for (const diagnostic of validateBillingComponentGraph(manifest)) {
     addCommerceIssue(ctx, diagnostic.message, diagnostic.path.split("."), diagnostic.code);
   }
@@ -24746,7 +25053,7 @@ var commerceManifestV2Schema = commerceManifestV2BaseSchema.superRefine((manifes
   const meters = new Set(manifest.meters.map((value) => value.key));
   const offerings = new Set(manifest.offerings.map((value) => value.key));
   const families = new Set(manifest.pricingFamilies.map((value) => value.key));
-  const topUps = new Set(manifest.topUps.map((value) => value.key));
+  const topUps = new Map(manifest.topUps.map((value) => [value.key, value.priceUsdMinor]));
   for (const meter of manifest.meters) {
     for (const measure of meter.measures)
       reference(measures.has(measure), ["meters", meter.key, "measures"]);
@@ -24803,8 +25110,17 @@ var commerceManifestV2Schema = commerceManifestV2BaseSchema.superRefine((manifes
       ]);
     for (const key of plan.usagePricing)
       reference(families.has(key), ["plans", plan.key, "usagePricing"]);
-    for (const key of plan.funding?.topUps ?? [])
-      reference(topUps.has(key), ["plans", plan.key, "funding", "topUps"]);
+    const prices = /* @__PURE__ */ new Set();
+    for (const key of plan.funding?.topUps ?? []) {
+      const price = topUps.get(key);
+      const path = ["plans", plan.key, "funding", "topUps"];
+      reference(price !== void 0, path);
+      if (price === void 0)
+        continue;
+      if (accepting && prices.has(price))
+        addCommerceIssue(ctx, "Top-up packs on the same plan must have distinct prices.", path, "DUPLICATE_TOP_UP_PRICE");
+      prices.add(price);
+    }
     for (const included of plan.funding?.included ?? [])
       for (const key of included.usage)
         reference(offerings.has(key), [
@@ -24828,7 +25144,9 @@ var commerceManifestV2Schema = commerceManifestV2BaseSchema.superRefine((manifes
         "reports"
       ]);
   }
-});
+};
+var commerceManifestV2Schema = commerceManifestV2BaseSchema.superRefine(refineCommerceManifest(true));
+var storedCommerceManifestV2Schema = commerceManifestV2BaseSchema.superRefine(refineCommerceManifest(false));
 
 // ../contracts/dist/portal-response.js
 var portalOffsetPaginationSchema = external_exports.object({
@@ -25189,6 +25507,7 @@ var portalPlanResponseSchema = external_exports.object({
   rateLimitWindowSizeSeconds: external_exports.number().nullable().optional(),
   planDetails: external_exports.array(external_exports.string()).optional(),
   resource_limits: external_exports.record(external_exports.string(), external_exports.number()).optional(),
+  offerFingerprint: external_exports.string().optional(),
   pricingDisplay: portalPlanPricingDisplaySchema.optional(),
   funding: portalPlanFundingDisplaySchema.optional()
 }).strict();
@@ -25307,50 +25626,6 @@ var subscriptionHandoffPayloadSchema = external_exports.object({
   reapedLeaseTombstoneBuckets: handoffReapedLeaseTombstoneBucketsSchema.optional()
 });
 
-// ../contracts/dist/canonical-json.js
-function canonicalize(value) {
-  return stringify(value);
-}
-function stringify(value) {
-  if (value === null)
-    return "null";
-  if (value === true)
-    return "true";
-  if (value === false)
-    return "false";
-  if (typeof value === "number") {
-    if (!Number.isFinite(value)) {
-      throw new Error(`canonicalize: non-finite number (${value}) is not valid JSON`);
-    }
-    return JSON.stringify(value);
-  }
-  if (typeof value === "string") {
-    return JSON.stringify(value);
-  }
-  if (Array.isArray(value)) {
-    if (value.length === 0)
-      return "[]";
-    const items = value.map(stringify);
-    return `[${items.join(",")}]`;
-  }
-  if (typeof value === "object") {
-    const obj = value;
-    const keys2 = Object.keys(obj).sort();
-    if (keys2.length === 0)
-      return "{}";
-    const parts = [];
-    for (const k of keys2) {
-      const v = obj[k];
-      if (v === void 0) {
-        continue;
-      }
-      parts.push(`${JSON.stringify(k)}:${stringify(v)}`);
-    }
-    return `{${parts.join(",")}}`;
-  }
-  throw new Error(`canonicalize: unsupported value type (${typeof value}); only JSON-serializable values are allowed`);
-}
-
 // ../authz/dist/grammar/verbs.js
 var READ_VERBS = /* @__PURE__ */ new Set([
   "read",
@@ -25460,6 +25735,9 @@ var SUBSCRIBER_ADMIN_DENY_LIST = [
   { resource: SUBSCRIBER_RESOURCES.TEAM, verb: "remove_member" },
   { resource: SUBSCRIBER_RESOURCES.USAGE_LIMIT, verb: "delete" }
 ];
+
+// ../contracts/dist/rbac.js
+var CUSTOM_PERMISSION_NAME_PATTERN = /^[a-z][a-z0-9_]{1,31}$/;
 
 // ../contracts/dist/service-auth.js
 var SERVICE_JWT_SCOPE = {
@@ -28803,7 +29081,8 @@ var edgeResolvedTenantConfigSchema = external_exports.object({
   environmentId: external_exports.string().optional(),
   /** Per-product secret for verifying fsc_ context tokens. */
   contextTokenSecret: external_exports.string().nullable().optional(),
-  /** Global RBAC activation fence for exact-generation member authorization. */
+  /** Role-based access is on here. Production never clears it: customers may
+   *  rely on the roles it enables. A preview follows its own contract. */
   businessRbacEnabled: external_exports.literal(true).optional(),
   /** Exact product-owned permission universe for this accepted generation. */
   productPermissions: external_exports.array(external_exports.string().min(1)).optional(),
@@ -29245,7 +29524,6 @@ var PLATFORM_PERMISSION_NAMES = [
   "business:compile",
   "business:delete",
   "business:docs_update",
-  "business:rbac_update",
   "business:cors_update",
   "business:preview_env_update",
   "business:publish",
@@ -29520,9 +29798,6 @@ var PLATFORM_PERMISSION_CATALOG = {
     delegation: "browser_only"
   }),
   "business:docs_update": permission("business:docs_update", businessAdminWrite),
-  // Managed-RBAC enablement — the platform-owned `rbacEnabled` Business flag
-  // (PUT /businesses/:id/rbac), a runtime knob like docsEnabled.
-  "business:rbac_update": permission("business:rbac_update", businessAdminWrite),
   "business:cors_update": permission("business:cors_update", businessAdminWrite),
   "business:preview_env_update": permission("business:preview_env_update", businessAdminWrite),
   "business:publish": permission("business:publish", businessAdminWrite),
@@ -29910,14 +30185,13 @@ var PLATFORM_OPERATION_DEFINITIONS = [
     domain: "backends",
     unavailable: REPO_AUTHORED("the backend with `fs.backend()`")
   },
-  // The CONTRACTUAL_BUSINESS_FIELDS PATCH (name/meters/subscriberChangePolicy/rbac). Guarded.
+  // The CONTRACTUAL_BUSINESS_FIELDS PATCH (name/meters/subscriberChangePolicy). Guarded.
   {
     key: "business.contract_field.update",
     class: "contract",
     domain: "businesses",
     unavailable: REPO_AUTHORED("the field (name / meters / subscriberChangePolicy) on `fs.business()`")
   },
-  { key: "rbac.read", class: "contract", domain: "products" },
   // ── operate — runtime operations; never in the repo ───────
   { key: "business.list", class: "operate", domain: "businesses" },
   // Lifecycle/release/live verification — reads runtime deployment state (never
@@ -30054,24 +30328,18 @@ var PLATFORM_OPERATION_DEFINITIONS = [
     domain: "consumers"
   },
   { key: "consumer.remove", class: "operate", domain: "consumers" },
-  // Managed-RBAC runtime surfaces (Lane E). Settings/roles/assignments are
-  // backend-owned lifecycle state — never in the repo manifest — so they are
-  // operate (as is the platform-owned enable flag; see rbac.enable above).
-  //
-  // These two keys name the CONSUMER-SESSION portal routes (/me/rbac/*), which
-  // a builder/maker token still cannot call. Since FAR-1057 the same STATE is
-  // builder-reachable through the parallel /businesses/:id/consumers/:sid/rbac
-  // routes, which bind to `consumer.read` and the `consumer.rbac.*` /
-  // `consumer.role.*` / `consumer.roles.assign` keys below — so the CLI surface
-  // exists (`farthershore consumers rbac …`); it is these portal ENDPOINTS that
-  // remain subscriber-only.
+  // Managed-RBAC runtime state (settings, roles, assignments) is operate-class.
+  // These two keys name the subscriber-only portal routes (/me/rbac/*); the
+  // builder plane manages the same state through the consumer routes below
+  // (`consumer.read`, `consumer.rbac.enable`, `consumer.role.*`,
+  // `consumer.roles.assign`).
   {
     key: "consumer.rbac.settings",
     class: "operate",
     domain: "consumers",
     unavailable: {
       reason: "subscriber_portal",
-      detail: "GET/PUT /portal/businesses/:id/me/rbac/settings \u2014 the subscriber org toggles its own RBAC flag and default role in its portal (/settings/team). The builder drives the SAME per-subscriber flag from the builder plane with `farthershore consumers rbac enable|disable` (consumer.rbac.enable / consumer.rbac.disable), and owns the product-wide flag via `farthershore businesses rbac enable` (rbac.enable); `farthershore businesses rbac` VERIFIES it (rbac.read). Enforcement requires BOTH flags."
+      detail: "GET/PUT /portal/businesses/:id/me/rbac/settings \u2014 the subscriber org toggles its own RBAC flag and default role in its portal (/settings/team). The builder may turn the SAME per-subscriber flag on from the builder plane with `farthershore consumers rbac enable` (consumer.rbac.enable); only the subscriber organization's owner, signed in to their portal (never with a token), turns it off. Role-based access is on for the business once it declares a route permission, and never turns off."
     }
   },
   {
@@ -30083,13 +30351,12 @@ var PLATFORM_OPERATION_DEFINITIONS = [
       detail: "/portal/businesses/:id/me/rbac/roles \u2014 the subscriber org authors its own roles in its portal (/settings/team). The builder manages the same rows from the builder plane with `farthershore consumers rbac roles list|create|update|delete` (consumer.read / consumer.role.create|update|delete)."
     }
   },
-  // Builder-plane Managed RBAC for ONE subscriber. One key per verb so the
-  // approval gate (`OPERATION_SPECS[key].destructive`) can single out the two
-  // verbs that remove access control: switching enforcement off and deleting a
-  // role definition. All six share the `consumer:roles_assign` permission.
+  // Builder-plane Managed RBAC for one subscriber. One key per verb so the
+  // approval gate (`OPERATION_SPECS[key].destructive`) singles out
+  // `consumer.rbac.enable` (one-way for the builder) and `consumer.role.delete`.
+  // All five share `consumer:roles_assign`.
   { key: "consumer.roles.assign", class: "operate", domain: "consumers" },
   { key: "consumer.rbac.enable", class: "operate", domain: "consumers" },
-  { key: "consumer.rbac.disable", class: "operate", domain: "consumers" },
   { key: "consumer.role.create", class: "operate", domain: "consumers" },
   { key: "consumer.role.update", class: "operate", domain: "consumers" },
   { key: "consumer.role.delete", class: "operate", domain: "consumers" },
@@ -30454,16 +30721,6 @@ var PLATFORM_OPERATION_DEFINITIONS = [
   // docsEnabled = true
   { key: "business.docs.disable", class: "operate", domain: "businesses" },
   // docsEnabled = false
-  // Managed-RBAC enablement is a platform-owned Business flag (`rbacEnabled`,
-  // like docsEnabled/keyPrefix) toggled via PUT /businesses/:id/rbac — the
-  // `rbac()` SDK verb and the spec's `business.rbac` flag were deleted, so
-  // this is an operate-class runtime knob, not a repo-authored contract write.
-  // `rbac.read` above stays the separate contract-class READ backing
-  // `farthershore businesses rbac`.
-  { key: "rbac.enable", class: "operate", domain: "businesses" },
-  // rbacEnabled = true
-  { key: "rbac.disable", class: "operate", domain: "businesses" },
-  // rbacEnabled = false
   // FAR-852 — builder-extensible permission vocabulary. CustomPermissionSubject
   // rows are REPO-OWNED (declared via permission-carrying `fs.group` in
   // business/; synced from the accepted spec on manifest accept), so the only
@@ -30471,6 +30728,11 @@ var PLATFORM_OPERATION_DEFINITIONS = [
   { key: "rbac.subjects.read", class: "operate", domain: "businesses" },
   { key: "business.preview_env.set", class: "operate", domain: "businesses" },
   { key: "business.release_tag.set", class: "operate", domain: "businesses" },
+  {
+    key: "business.automated_releases.set",
+    class: "operate",
+    domain: "businesses"
+  },
   // FAR-797 — `workflows.replay` was REMOVED from this catalog, not just from
   // the CLI. The command was a stub that always threw, so leaving the key here
   // advertised a live control-plane operation that no surface implements —
@@ -30508,6 +30770,48 @@ var PLATFORM_OPERATION_DEFINITIONS = [
   { key: "business.routes.read", class: "contract", domain: "businesses" },
   { key: "business.contract.read", class: "contract", domain: "businesses" },
   { key: "business.publish", class: "operate", domain: "lifecycle" },
+  {
+    key: "business.contract.live_read",
+    class: "operate",
+    domain: "lifecycle",
+    sideEffect: "read"
+  },
+  {
+    key: "business.contract.compare",
+    class: "operate",
+    domain: "lifecycle",
+    sideEffect: "read"
+  },
+  {
+    key: "business.contract.preview",
+    class: "operate",
+    domain: "lifecycle",
+    sideEffect: "read"
+  },
+  {
+    key: "business.contract.preview_read",
+    class: "operate",
+    domain: "lifecycle",
+    sideEffect: "read"
+  },
+  {
+    key: "business.contract.apply",
+    class: "operate",
+    domain: "lifecycle",
+    sideEffect: "write"
+  },
+  {
+    key: "business.contract.operation_read",
+    class: "operate",
+    domain: "lifecycle",
+    sideEffect: "read"
+  },
+  {
+    key: "business.contract.discard",
+    class: "operate",
+    domain: "lifecycle",
+    sideEffect: "read"
+  },
   { key: "business.release", class: "operate", domain: "lifecycle" },
   {
     key: "manifest.apply",
@@ -30633,6 +30937,7 @@ var PLATFORM_OPERATION_DEFINITIONS = [
 ];
 var MAKER_TOKEN_CREATE_ORG_PERMISSION = "maker_token:create_org";
 var MAKER_TOKEN_REVOKE_ORG_PERMISSION = "maker_token:revoke_org";
+var BUSINESS_PUBLISH_PERMISSION = "business:publish";
 var BUSINESS_READ_PERMISSION = "business:read";
 var LOCAL_REPOSITORY_WRITE_PERMISSION = "local_repository:write";
 var forTarget = (targetKind) => (permission2) => ({ permission: permission2, targetKind });
@@ -30711,9 +31016,17 @@ var AGENT_OPERATION_AUTHORIZATIONS = {
   "business.list": onOrganization(BUSINESS_READ_PERMISSION),
   "business.cors.update": onBusiness("business:cors_update"),
   "business.preview_env.set": onBusiness("business:preview_env_update"),
-  "business.publish": onBusiness("business:publish"),
-  "business.release": onBusiness("business:publish"),
-  "business.release_tag.set": onBusiness("business:publish"),
+  "business.publish": onBusiness(BUSINESS_PUBLISH_PERMISSION),
+  "business.contract.live_read": onBusiness(BUSINESS_READ_PERMISSION),
+  "business.contract.compare": onBusiness(BUSINESS_READ_PERMISSION),
+  "business.contract.preview": onBusiness("business:compile"),
+  "business.contract.preview_read": onBusiness(BUSINESS_READ_PERMISSION),
+  "business.contract.apply": onBusiness(BUSINESS_PUBLISH_PERMISSION),
+  "business.contract.discard": onBusiness(BUSINESS_PUBLISH_PERMISSION),
+  "business.contract.operation_read": onBusiness(BUSINESS_READ_PERMISSION),
+  "business.release": onBusiness(BUSINESS_PUBLISH_PERMISSION),
+  "business.release_tag.set": onBusiness(BUSINESS_PUBLISH_PERMISSION),
+  "business.automated_releases.set": onBusiness(BUSINESS_PUBLISH_PERMISSION),
   "business.read": onBusiness(BUSINESS_READ_PERMISSION),
   "business.routes.read": onBusiness(BUSINESS_READ_PERMISSION),
   "business.contract.read": onBusiness(BUSINESS_READ_PERMISSION),
@@ -30736,7 +31049,6 @@ var AGENT_OPERATION_AUTHORIZATIONS = {
   "consumer.remove": onBusiness("consumer:remove"),
   "consumer.roles.assign": onBusiness(CONSUMER_ROLES_ASSIGN_PERMISSION),
   "consumer.rbac.enable": onBusiness(CONSUMER_ROLES_ASSIGN_PERMISSION),
-  "consumer.rbac.disable": onBusiness(CONSUMER_ROLES_ASSIGN_PERMISSION),
   "consumer.role.create": onBusiness(CONSUMER_ROLES_ASSIGN_PERMISSION),
   "consumer.role.update": onBusiness(CONSUMER_ROLES_ASSIGN_PERMISSION),
   "consumer.role.delete": onBusiness(CONSUMER_ROLES_ASSIGN_PERMISSION),
@@ -30797,10 +31109,6 @@ var AGENT_OPERATION_AUTHORIZATIONS = {
   "promo_code.reactivate": onBusiness("promo_code:reactivate"),
   "promo_code.read": onBusiness("promo_code:read"),
   "promo_code.update": onBusiness("promo_code:update"),
-  // The Managed-RBAC flag is a field of the business record and the route
-  // bound to this key serves the accepted business config, so reading either
-  // is a business read (`rbac:read` stays the subject/role catalog authority).
-  "rbac.read": onBusiness(BUSINESS_READ_PERMISSION),
   "secret_key.mint": onBusiness("secret_key:mint"),
   "secret_key.read": onBusiness("secret_key:read"),
   "secret_key.revoke": onBusiness("secret_key:revoke"),
@@ -30835,8 +31143,6 @@ var AGENT_OPERATION_AUTHORIZATIONS = {
   "meter.define": onLocalRepository(LOCAL_REPOSITORY_WRITE_PERMISSION),
   "backend.define": onLocalRepository(LOCAL_REPOSITORY_WRITE_PERMISSION),
   "business.contract_field.update": onLocalRepository(LOCAL_REPOSITORY_WRITE_PERMISSION),
-  "rbac.enable": onBusiness("business:rbac_update"),
-  "rbac.disable": onBusiness("business:rbac_update"),
   // FAR-852 — custom permission subjects are repo-owned; the read-only API
   // surface rides the existing rbac:read authority.
   "rbac.subjects.read": onBusiness("rbac:read"),
@@ -30850,10 +31156,10 @@ var EXCLUDED_AGENT_REASONS = /* @__PURE__ */ new Set([
   "runtime_surface",
   "credential_administration"
 ]);
-function operationSideEffectFor(operation2) {
-  if (operation2.sideEffect !== void 0)
-    return operation2.sideEffect;
-  return /[._](read|list|status|show|export)$/.test(operation2.key) ? "read" : "write";
+function operationSideEffectFor(operation3) {
+  if (operation3.sideEffect !== void 0)
+    return operation3.sideEffect;
+  return /[._](read|list|status|show|export)$/.test(operation3.key) ? "read" : "write";
 }
 var OPERATION_TARGET_KINDS = /* @__PURE__ */ new Set([
   "business",
@@ -30861,102 +31167,102 @@ var OPERATION_TARGET_KINDS = /* @__PURE__ */ new Set([
   "self",
   "local_repository"
 ]);
-function validateOperationAuthorization(operation2, authorization) {
+function validateOperationAuthorization(operation3, authorization) {
   if (!/^[a-z_]+:[a-z_]+$/.test(authorization.permission) || authorization.permission.includes("*")) {
-    throw new Error(`Agent operation ${operation2.key} must declare one exact permission`);
+    throw new Error(`Agent operation ${operation3.key} must declare one exact permission`);
   }
   if (!OPERATION_TARGET_KINDS.has(authorization.targetKind)) {
-    throw new Error(`Agent operation ${operation2.key} has an invalid target kind`);
+    throw new Error(`Agent operation ${operation3.key} has an invalid target kind`);
   }
   if (authorization.permission === LOCAL_REPOSITORY_WRITE_PERMISSION) {
     if (authorization.targetKind !== "local_repository") {
-      throw new Error(`Local repository operation ${operation2.key} has an invalid authorization binding`);
+      throw new Error(`Local repository operation ${operation3.key} has an invalid authorization binding`);
     }
-    if (operationSideEffectFor(operation2) !== "write") {
-      throw new Error(`Local repository operation ${operation2.key} has a read side effect but uses write-effect authority`);
+    if (operationSideEffectFor(operation3) !== "write") {
+      throw new Error(`Local repository operation ${operation3.key} has a read side effect but uses write-effect authority`);
     }
     return;
   }
   const metadata = PLATFORM_PERMISSION_CATALOG[authorization.permission];
   if (metadata === void 0) {
-    throw new Error(`Agent operation ${operation2.key} uses an unknown platform permission`);
+    throw new Error(`Agent operation ${operation3.key} uses an unknown platform permission`);
   }
-  const sideEffect = operationSideEffectFor(operation2);
-  const declaredReadOnWriteAuthority = operation2.sideEffect === "read" && metadata.effect === "write";
+  const sideEffect = operationSideEffectFor(operation3);
+  const declaredReadOnWriteAuthority = operation3.sideEffect === "read" && metadata.effect === "write";
   if (sideEffect !== metadata.effect && !declaredReadOnWriteAuthority) {
-    throw new Error(`Agent operation ${operation2.key} has ${sideEffect} side effect but uses ${metadata.effect}-effect authority`);
+    throw new Error(`Agent operation ${operation3.key} has ${sideEffect} side effect but uses ${metadata.effect}-effect authority`);
   }
   if (!metadata.allowedTargetKinds.includes(authorization.targetKind)) {
-    throw new Error(`Agent operation ${operation2.key} uses a target kind not allowed by ${authorization.permission}`);
+    throw new Error(`Agent operation ${operation3.key} uses a target kind not allowed by ${authorization.permission}`);
   }
 }
 function validatePlatformOperationCatalog(operations) {
   const seen = /* @__PURE__ */ new Set();
-  for (const operation2 of operations) {
-    if (seen.has(operation2.key)) {
-      throw new Error(`Duplicate platform operation key: ${operation2.key}`);
+  for (const operation3 of operations) {
+    if (seen.has(operation3.key)) {
+      throw new Error(`Duplicate platform operation key: ${operation3.key}`);
     }
-    seen.add(operation2.key);
-    const validDiscoverableHandoff = operation2.agentDiscoverableHandoff === true && operation2.agentVisibility === "visible" && operation2.authorization === void 0 && operation2.unavailable?.reason === "subscriber_portal";
-    if (operation2.agentDiscoverableHandoff === true && !validDiscoverableHandoff) {
-      throw new Error(`Discoverable handoff ${operation2.key} has an invalid agent visibility binding`);
+    seen.add(operation3.key);
+    const validDiscoverableHandoff = operation3.agentDiscoverableHandoff === true && operation3.agentVisibility === "visible" && operation3.authorization === void 0 && operation3.unavailable?.reason === "subscriber_portal";
+    if (operation3.agentDiscoverableHandoff === true && !validDiscoverableHandoff) {
+      throw new Error(`Discoverable handoff ${operation3.key} has an invalid agent visibility binding`);
     }
-    if (operation2.agentVisibility === "excluded") {
-      const core = AGENT_OPERATION_AUTHORIZATIONS[operation2.key];
-      const validBoundary = operation2.unavailable !== void 0 && EXCLUDED_AGENT_REASONS.has(operation2.unavailable.reason);
-      const validEligibility = operation2.unavailable === void 0 && core !== void 0 && core.permission !== LOCAL_REPOSITORY_WRITE_PERMISSION && (PLATFORM_PERMISSION_CATALOG[core.permission].delegation === "browser_only" || isHumanOnlyOperation(operation2.key));
-      if (operation2.authorization !== void 0 || !validBoundary && !validEligibility) {
-        throw new Error(`Excluded operation ${operation2.key} has an invalid agent visibility binding`);
+    if (operation3.agentVisibility === "excluded") {
+      const core = AGENT_OPERATION_AUTHORIZATIONS[operation3.key];
+      const validBoundary = operation3.unavailable !== void 0 && EXCLUDED_AGENT_REASONS.has(operation3.unavailable.reason);
+      const validEligibility = operation3.unavailable === void 0 && core !== void 0 && core.permission !== LOCAL_REPOSITORY_WRITE_PERMISSION && (PLATFORM_PERMISSION_CATALOG[core.permission].delegation === "browser_only" || isHumanOnlyOperation(operation3.key));
+      if (operation3.authorization !== void 0 || !validBoundary && !validEligibility) {
+        throw new Error(`Excluded operation ${operation3.key} has an invalid agent visibility binding`);
       }
       continue;
     }
-    if (operation2.authorization === void 0) {
+    if (operation3.authorization === void 0) {
       if (validDiscoverableHandoff)
         continue;
-      throw new Error(`Agent operation ${operation2.key} is missing an authorization binding`);
+      throw new Error(`Agent operation ${operation3.key} is missing an authorization binding`);
     }
-    validateOperationAuthorization(operation2, operation2.authorization);
+    validateOperationAuthorization(operation3, operation3.authorization);
   }
 }
-var PLATFORM_OPERATIONS = PLATFORM_OPERATION_DEFINITIONS.map((operation2) => {
-  const excluded = operation2.unavailable !== void 0 && EXCLUDED_AGENT_REASONS.has(operation2.unavailable.reason) && operation2.agentDiscoverableHandoff !== true;
-  if (excluded) {
+var PLATFORM_OPERATIONS = PLATFORM_OPERATION_DEFINITIONS.map((operation3) => {
+  const excluded2 = operation3.unavailable !== void 0 && EXCLUDED_AGENT_REASONS.has(operation3.unavailable.reason) && operation3.agentDiscoverableHandoff !== true;
+  if (excluded2) {
     return {
-      ...operation2,
-      sideEffect: operationSideEffectFor(operation2),
+      ...operation3,
+      sideEffect: operationSideEffectFor(operation3),
       agentVisibility: "excluded",
       authorization: void 0
     };
   }
-  const core = AGENT_OPERATION_AUTHORIZATIONS[operation2.key];
-  const excludedByPrincipalEligibility = core !== void 0 && core.permission !== LOCAL_REPOSITORY_WRITE_PERMISSION && (PLATFORM_PERMISSION_CATALOG[core.permission].delegation === "browser_only" || isHumanOnlyOperation(operation2.key));
+  const core = AGENT_OPERATION_AUTHORIZATIONS[operation3.key];
+  const excludedByPrincipalEligibility = core !== void 0 && core.permission !== LOCAL_REPOSITORY_WRITE_PERMISSION && (PLATFORM_PERMISSION_CATALOG[core.permission].delegation === "browser_only" || isHumanOnlyOperation(operation3.key));
   if (excludedByPrincipalEligibility) {
     return {
-      ...operation2,
-      sideEffect: operationSideEffectFor(operation2),
+      ...operation3,
+      sideEffect: operationSideEffectFor(operation3),
       agentVisibility: "excluded",
       authorization: void 0
     };
   }
   if (core === void 0) {
     return {
-      ...operation2,
-      sideEffect: operationSideEffectFor(operation2),
+      ...operation3,
+      sideEffect: operationSideEffectFor(operation3),
       agentVisibility: "visible",
       authorization: void 0
     };
   }
   return {
-    ...operation2,
-    sideEffect: operationSideEffectFor(operation2),
+    ...operation3,
+    sideEffect: operationSideEffectFor(operation3),
     agentVisibility: "visible",
     authorization: core
   };
 });
 validatePlatformOperationCatalog(PLATFORM_OPERATIONS);
-var AGENT_PLATFORM_OPERATIONS = PLATFORM_OPERATIONS.filter((operation2) => operation2.agentVisibility === "visible");
+var AGENT_PLATFORM_OPERATIONS = PLATFORM_OPERATIONS.filter((operation3) => operation3.agentVisibility === "visible");
 for (const key of Object.keys(AGENT_OPERATION_AUTHORIZATIONS)) {
-  if (!PLATFORM_OPERATIONS.some((operation2) => operation2.key === key)) {
+  if (!PLATFORM_OPERATIONS.some((operation3) => operation3.key === key)) {
     throw new Error(`Authorization binding references unknown operation: ${key}`);
   }
 }
@@ -30964,7 +31270,7 @@ function operationAuthorizationFor(key) {
   return AGENT_OPERATION_AUTHORIZATIONS[key];
 }
 function isHumanOnlyOperation(key) {
-  if (PLATFORM_OPERATION_DEFINITIONS.find((operation2) => operation2.key === key)?.unavailable?.reason === "human_decision")
+  if (PLATFORM_OPERATION_DEFINITIONS.find((operation3) => operation3.key === key)?.unavailable?.reason === "human_decision")
     return true;
   const permission2 = operationAuthorizationFor(key)?.permission;
   return permission2 !== void 0 && permission2 !== LOCAL_REPOSITORY_WRITE_PERMISSION && PLATFORM_PERMISSION_CATALOG[permission2].humanOnly === true;
@@ -30985,12 +31291,12 @@ var self = { kind: "self" };
 var organization = { kind: "authenticated_organization" };
 var businessPath = (parameter = "businessId") => ({ kind: "path", targetKind: "business", parameter });
 var organizationPath = (parameter = "orgId") => ({ kind: "path", targetKind: "organization", parameter });
-function operation(method, path, operationId, operationKey, target) {
+function operation(method, path, operationId, operationKey, target2) {
   return {
     method,
     path,
     operationId,
-    authorization: { kind: "operation", operationKeys: [operationKey], target }
+    authorization: { kind: "operation", operationKeys: [operationKey], target: target2 }
   };
 }
 function business(method, path, operationId, operationKey, parameter = "businessId") {
@@ -31062,7 +31368,7 @@ var AGENT_HTTP_ROUTE_BINDINGS = [
   business("DELETE", "/businesses/{id}/icon", "deleteBusinessIcon", BRAND_UPDATE_OPERATION, "id"),
   business("PUT", "/businesses/{id}/logo", "uploadBusinessLogo", BRAND_UPDATE_OPERATION, "id"),
   business("DELETE", "/businesses/{id}/logo", "deleteBusinessLogo", BRAND_UPDATE_OPERATION, "id"),
-  business("GET", "/businesses/{id}/config", "getBusinessConfigState", "rbac.read", "id"),
+  business("GET", "/businesses/{id}/config", "getBusinessConfigState", "business.contract.read", "id"),
   business("GET", "/businesses/{id}/config-attempts", "listBusinessConfigAttempts", "business.config_attempts.read", "id"),
   {
     method: "PATCH",
@@ -31074,6 +31380,7 @@ var AGENT_HTTP_ROUTE_BINDINGS = [
         "business.cors.update",
         "business.preview_env.set",
         "business.release_tag.set",
+        "business.automated_releases.set",
         "business.docs.enable",
         "business.docs.disable",
         BRAND_UPDATE_OPERATION
@@ -31086,6 +31393,7 @@ var AGENT_HTTP_ROUTE_BINDINGS = [
           envBranchPrefix: "business.preview_env.set",
           previewEnvTrigger: "business.preview_env.set",
           releaseTagPrefix: "business.release_tag.set",
+          allowAutomatedGithubReleases: "business.automated_releases.set",
           docsEnabled: {
             kind: "boolean",
             true: "business.docs.enable",
@@ -31107,33 +31415,19 @@ var AGENT_HTTP_ROUTE_BINDINGS = [
       }
     }
   },
-  // Managed-RBAC enablement — the platform-owned `rbacEnabled` flag. The body's
-  // boolean picks enable vs disable (the configureAgent precedent).
-  {
-    method: "PUT",
-    path: "/businesses/{id}/rbac",
-    operationId: "updateBusinessRbac",
-    authorization: {
-      kind: "operation",
-      operationKeys: ["rbac.enable", "rbac.disable"],
-      target: businessPath("id"),
-      selector: {
-        kind: "body_value",
-        field: "rbacEnabled",
-        selection: {
-          kind: "boolean",
-          true: "rbac.enable",
-          false: "rbac.disable"
-        }
-      }
-    }
-  },
   // FAR-852 — builder-extensible permission vocabulary declared via
   // permission-carrying `fs.group` in business/. The production-contract API
   // surface is read-only, so only rbac.subjects.read binds here.
   business("GET", "/businesses/{id}/rbac/subjects", "listBusinessRbacSubjects", "rbac.subjects.read", "id"),
   business("DELETE", "/businesses/{id}", "deleteBusiness", "business.delete", "id"),
   business("POST", "/businesses/{id}/publish", "publishBusiness", "business.publish", "id"),
+  business("GET", "/businesses/{id}/contract/live", "getLiveContract", "business.contract.live_read", "id"),
+  business("GET", "/businesses/{id}/contract/compare/{commit}", "compareContract", "business.contract.compare", "id"),
+  business("POST", "/businesses/{id}/contract/previews", "startContractPreview", "business.contract.preview", "id"),
+  business("GET", "/businesses/{id}/contract/previews/{previewId}", "getContractPreview", "business.contract.preview_read", "id"),
+  business("POST", "/businesses/{id}/contract/apply", "applyContractPreview", "business.contract.apply", "id"),
+  business("GET", "/businesses/{id}/contract/operations/{operationId}", "getContractOperation", "business.contract.operation_read", "id"),
+  business("POST", "/businesses/{id}/contract/discard", "previewContractDiscard", "business.contract.discard", "id"),
   business("POST", "/businesses/{id}/release", "releaseBusiness", "business.release", "id"),
   business("POST", "/businesses/{id}/manifest/compile", "compileBusinessManifest", "business.compile", "id"),
   // The docs half of `farthershore validate` (read-effect, nothing applied).
@@ -31161,36 +31455,13 @@ var AGENT_HTTP_ROUTE_BINDINGS = [
   // P-FAR-99 M4 — one subscriber's usage-unit balances: a consumer READ.
   business("GET", "/businesses/{id}/consumers/{subscriberId}/balance", "getBusinessSubscriberBalance", "consumer.read", "id"),
   business("POST", "/businesses/{id}/consumers/{subscriberId}/api-keys/{keyId}/revoke", "revokeBusinessSubscriberApiKey", "consumer.block", "id"),
-  // FAR-1057 — builder-plane Managed-RBAC management for ONE subscriber. The
-  // per-subscriber enforcement toggle and the subscriber's role CRUD bind to
-  // the EXISTING consumer permissions rather than minting new ones: reading
-  // the role list is a consumer READ, and every mutation is the same "the
-  // builder is changing this client org's product roles" authority the
-  // FAR-698 member-role override already carries (`consumer:roles_assign`).
-  // Each verb has its own opKey, so only the access-removing verbs
-  // (`consumer.rbac.disable`, `consumer.role.delete`) require approval.
-  //
-  // The PUT body's `enabled` boolean picks enable vs disable (the
-  // updateBusinessRbac precedent).
-  {
-    method: "PUT",
-    path: "/businesses/{id}/consumers/{subscriberId}/rbac",
-    operationId: "updateConsumerRbacSettings",
-    authorization: {
-      kind: "operation",
-      operationKeys: ["consumer.rbac.enable", "consumer.rbac.disable"],
-      target: businessPath("id"),
-      selector: {
-        kind: "body_value",
-        field: "enabled",
-        selection: {
-          kind: "boolean",
-          true: "consumer.rbac.enable",
-          false: "consumer.rbac.disable"
-        }
-      }
-    }
-  },
+  // Builder-plane Managed RBAC for one subscriber. Reading roles binds to
+  // `consumer.read`; mutations share `consumer:roles_assign`, with separate
+  // opKeys so `consumer.rbac.enable` and `consumer.role.delete` require
+  // approval. The builder can turn a subscriber's enforcement on, never off —
+  // only the subscriber organization's owner, signed in to their portal (never
+  // with a token), turns it off.
+  business("PUT", "/businesses/{id}/consumers/{subscriberId}/rbac", "updateConsumerRbacSettings", "consumer.rbac.enable", "id"),
   business("GET", "/businesses/{id}/consumers/{subscriberId}/rbac/roles", "listConsumerRbacRoles", "consumer.read", "id"),
   business("POST", "/businesses/{id}/consumers/{subscriberId}/rbac/roles", "createConsumerRbacRole", "consumer.role.create", "id"),
   business("PATCH", "/businesses/{id}/consumers/{subscriberId}/rbac/roles/{roleKey}", "updateConsumerRbacRole", "consumer.role.update", "id"),
@@ -31394,28 +31665,28 @@ var AGENT_HTTP_ROUTE_BINDINGS = [
   operation("GET", "/knowledge/index", "getKnowledgeIndex", "knowledge.guide.read", self),
   business("GET", "/businesses/{businessId}/knowledge/index", "getBusinessKnowledgeIndex", "knowledge.business.read")
 ];
-function resolverTargetKind(target) {
-  if (target.kind === "path" || target.kind === "body" || target.kind === "query") {
-    return target.targetKind;
+function resolverTargetKind(target2) {
+  if (target2.kind === "path" || target2.kind === "body" || target2.kind === "query") {
+    return target2.targetKind;
   }
-  if (target.kind === "authenticated_organization")
+  if (target2.kind === "authenticated_organization")
     return "organization";
-  if (target.kind === "indirect_business")
+  if (target2.kind === "indirect_business")
     return "business";
   return "self";
 }
 function valueSelectionKeys(selection) {
   return selection.kind === "boolean" ? [selection.true, selection.false] : Object.values(selection.values);
 }
-function selectorOperationKeys(selector2) {
-  if (selector2.kind === "fixed")
-    return [selector2.operationKey];
-  if (selector2.kind === "body_value") {
-    return valueSelectionKeys(selector2.selection);
+function selectorOperationKeys(selector3) {
+  if (selector3.kind === "fixed")
+    return [selector3.operationKey];
+  if (selector3.kind === "body_value") {
+    return valueSelectionKeys(selector3.selection);
   }
-  const keys2 = Object.values(selector2.fields).flatMap((field) => typeof field === "string" ? [field] : valueSelectionKeys(field));
-  if (selector2.otherFields)
-    keys2.push(selector2.otherFields);
+  const keys2 = Object.values(selector3.fields).flatMap((field) => typeof field === "string" ? [field] : valueSelectionKeys(field));
+  if (selector3.otherFields)
+    keys2.push(selector3.otherFields);
   return [...new Set(keys2)];
 }
 function validateOperationBinding(authorization, signature) {
@@ -31432,8 +31703,8 @@ function validateOperationBinding(authorization, signature) {
       throw new Error(`${signature} target ${targetKind} does not match ${operationKey} target ${catalogAuthorization.targetKind}`);
     }
   }
-  const { selector: selector2, operationKeys } = authorization;
-  if (!selector2) {
+  const { selector: selector3, operationKeys } = authorization;
+  if (!selector3) {
     if (operationKeys.length > 1) {
       throw new Error(`${signature} binds several operations but declares no selector`);
     }
@@ -31442,7 +31713,7 @@ function validateOperationBinding(authorization, signature) {
   if (operationKeys.length === 1) {
     throw new Error(`${signature} binds one operation; drop its selector`);
   }
-  const selectable = new Set(selectorOperationKeys(selector2));
+  const selectable = new Set(selectorOperationKeys(selector3));
   for (const operationKey of selectable) {
     if (!operationKeys.includes(operationKey)) {
       throw new Error(`${signature} selector picks ${operationKey}, which the binding does not name`);
@@ -31451,7 +31722,7 @@ function validateOperationBinding(authorization, signature) {
   for (const operationKey of operationKeys) {
     if (selectable.has(operationKey))
       continue;
-    const fixed = selector2.kind === "fixed" ? operationAuthorizationFor(selector2.operationKey) : void 0;
+    const fixed = selector3.kind === "fixed" ? operationAuthorizationFor(selector3.operationKey) : void 0;
     const alias = operationAuthorizationFor(operationKey);
     if (!fixed || !alias || fixed.permission !== alias.permission || fixed.targetKind !== alias.targetKind) {
       throw new Error(`${signature} names ${operationKey}, which its selector can never pick`);
@@ -31588,14 +31859,11 @@ var ERROR_CODES = {
   ACCOUNT_ROLE_PROTECTED: "ACCOUNT_ROLE_PROTECTED",
   INVALID_PLATFORM_PERMISSION: "INVALID_PLATFORM_PERMISSION",
   INVALID_ROLE_KEY: "INVALID_ROLE_KEY",
-  // --- Managed RBAC (Lane E, FAR-698) --------------------------------
-  // Org-facing RBAC management APIs (/portal/.../me/rbac/*). All three
-  // gates return before any RBAC state is read or written:
-  //   - RBAC_NOT_ENABLED_BY_PRODUCT (400): the accepted spec's
-  //     `product.rbac` is absent/false — the product never compiled the
-  //     `permission` constraint, so org role config would be inert.
-  // UNKNOWN_PERMISSION (400) rejects role permissions outside the derived
-  // catalog (`routePermission` grammar; `"*"` is always allowed).
+  // --- Managed RBAC --------------------------------------------------
+  // RBAC_NOT_ENABLED_BY_PRODUCT (400): the business has not declared a route
+  // permission, so role-based access is not on.
+  // UNKNOWN_PERMISSION (400): role permission outside the derived catalog
+  // (`routePermission` grammar; `"*"` is always allowed).
   RBAC_NOT_ENABLED_BY_PRODUCT: "RBAC_NOT_ENABLED_BY_PRODUCT",
   UNKNOWN_PERMISSION: "UNKNOWN_PERMISSION",
   // FAR-852 — a custom permission subject write collides with a reserved
@@ -31621,7 +31889,7 @@ var ERROR_CODES = {
   PLAN_UPGRADE_REQUIRED: "PLAN_UPGRADE_REQUIRED",
   // Managed Stripe Price Integrity (E2): a checkout/free-activation carried an
   // `offerFingerprint` that no longer matches the target plan's current
-  // billing fingerprint — the offer the subscriber consented to has changed
+  // release and plan — the offer the subscriber consented to has changed
   // economically. Remedy: refetch /me/plan-offers and re-present the price.
   PLAN_OFFER_CHANGED: "PLAN_OFFER_CHANGED",
   // The selected immutable CompiledPlan is no longer purchasable because the
@@ -31758,6 +32026,15 @@ var ERROR_CODES = {
   // gateway config / meters) is managed in the product's repo; core write
   // routes for it 409 once the product leaves its DRAFT creation window.
   // Body carries `repoFullName` + `manifestEntry` so callers can deep-link.
+  PRODUCTION_MOVED: "PRODUCTION_MOVED",
+  OPERATION_IN_PROGRESS: "OPERATION_IN_PROGRESS",
+  CONTRACT_EDIT_INVALID: "CONTRACT_EDIT_INVALID",
+  CONTRACT_SDK_UPGRADE_REQUIRED: "CONTRACT_SDK_UPGRADE_REQUIRED",
+  CONTRACT_REVIEW_CHANGED: "CONTRACT_REVIEW_CHANGED",
+  CONTRACT_RELEASE_REFUSED: "CONTRACT_RELEASE_REFUSED",
+  CONTRACT_BREAKING_CHANGE: "CONTRACT_BREAKING_CHANGE",
+  CONTRACT_KEY_REUSED: "CONTRACT_KEY_REUSED",
+  CONTRACT_UNAVAILABLE: "CONTRACT_UNAVAILABLE",
   MANAGED_BY_CODE: "MANAGED_BY_CODE",
   // --- GitHub / git provider ----------------------------------------
   GITHUB_CONNECTION_NOT_FOUND: "GITHUB_CONNECTION_NOT_FOUND",
@@ -32145,9 +32422,9 @@ var GATEWAY_DENY_CODES = {
     retryAfter: false,
     verifiedAt: ["engine/enforcement/constraints/permission.ts:63"]
   },
-  // UA-5 — an RBAC-enforced (`mode: closed`) product received a credential
-  // with NO permission claim (stale publish / mint bug). Fails closed; fixed
-  // by re-publishing the credential, so not retryable from the client.
+  // A business with role-based access on received a credential with NO
+  // permission claim (stale publish / mint bug). Fails closed; fixed by
+  // re-publishing the credential, so not retryable from the client.
   permission_unresolved: {
     meaning: "The credential does not identify usable permissions for this route.",
     fix: "Have an admin verify the role assignment and refresh the credential before retrying.",
@@ -32406,9 +32683,10 @@ var AGENT_CONVERGENT_WRITE_OPERATION_KEYS = [
   "business.docs.enable",
   "business.cors.update",
   "business.preview_env.set",
+  "business.contract.apply",
   "business.release_tag.set",
+  "business.automated_releases.set",
   "consumer.block",
-  "consumer.rbac.disable",
   "consumer.rbac.enable",
   "consumer.remove",
   "consumer.data.erase",
@@ -32434,8 +32712,6 @@ var AGENT_CONVERGENT_WRITE_OPERATION_KEYS = [
   "persona.local_preview.revoke",
   "promo_code.archive",
   "promo_code.reactivate",
-  "rbac.disable",
-  "rbac.enable",
   "resource_count.report",
   "secret_key.revoke",
   "tax_settings.update",
@@ -32474,7 +32750,7 @@ var AGENT_NO_AUTOMATIC_RETRY_OPERATION_KEYS = [
   "secret_key.mint",
   "secret_key.rotate",
   "backend.create",
-  // Desired-state, but the first binding may return the default key once.
+  // Desired-state, but a bind moves traffic and webhooks to another origin.
   "backend.bind",
   "persona.bootstrap",
   "persona.rotate",
@@ -32490,6 +32766,8 @@ var AGENT_NO_AUTOMATIC_RETRY_OPERATION_KEYS = [
   // response is lost; the outcome may be unknown, so callers reconcile before
   // repeating either billing action.
   "organization.billing.manage",
+  // Each preview request queues a new build, even for the same edits.
+  "business.contract.preview",
   "business.create",
   "business.publish",
   "business.release",
@@ -32500,7 +32778,7 @@ var AGENT_NO_AUTOMATIC_RETRY_OPERATION_KEYS = [
 ];
 var noAutomaticRetry = new Set(AGENT_NO_AUTOMATIC_RETRY_OPERATION_KEYS);
 var convergentWrite = new Set(AGENT_CONVERGENT_WRITE_OPERATION_KEYS);
-var operationByKey = new Map(PLATFORM_OPERATIONS.map((operation2) => [operation2.key, operation2]));
+var operationByKey = new Map(PLATFORM_OPERATIONS.map((operation3) => [operation3.key, operation3]));
 
 // ../contracts/dist/secret-binding.js
 var boundedTokenSchema = external_exports.string().min(1).max(128).regex(/^[A-Za-z0-9._:-]+$/);
@@ -32724,6 +33002,193 @@ var edgeAuthorityReadEntrySchema = external_exports.discriminatedUnion("found", 
   }).strict()
 ]);
 var edgeAuthorityReadResultSchema = external_exports.object({ records: external_exports.array(edgeAuthorityReadEntrySchema) }).strict();
+
+// ../contracts/dist/commerce/edit-set.js
+import { createHash as createHash3 } from "node:crypto";
+var MAX_EDIT_SET_BYTES = 32 * 1024;
+var structure = "Name what to add or remove. A value adds it and null removes it.";
+var billing = "The billing kind must stay fixed.";
+var flat = "Only flat catalog rates can be edited.";
+var access = "Changes to access permissions require a code change.";
+var lifecycle = "Only trial days and trial usage can be edited.";
+var excluded = {
+  add: structure,
+  remove: structure,
+  interval: "Use plan.interval to change how often a plan bills.",
+  billingKind: billing,
+  tiers: flat,
+  modifiers: flat,
+  permission: access,
+  permissions: access,
+  grants: access,
+  lifecycle,
+  archive: lifecycle,
+  computed: "Values computed before a declaration must be changed in code."
+};
+function exclusion(name) {
+  const field = name.split(".").at(-1);
+  const reason = Object.hasOwn(excluded, field) ? excluded[field] : "This field is outside the editable subset.";
+  return `${name} is not editable in v1. ${reason}`;
+}
+var strict = {
+  error: (issue2) => issue2.code === "unrecognized_keys" ? issue2.keys.map(exclusion).join(" ") : void 0
+};
+var planKey = planSpecObjectSchema.shape.key;
+var count2 = external_exports.int().nonnegative();
+var unique = (keys2) => new Set(keys2).size === keys2.length;
+var trial = external_exports.strictObject({
+  trialDays: billingPlanSchema.shape.lifecycle.unwrap().shape.trialDays.optional(),
+  trialUsage: billingPlanSchema.shape.lifecycle.unwrap().shape.trialUsage
+}, strict).refine((v) => v.trialDays !== void 0 || v.trialUsage !== void 0, "Specify trialDays or trialUsage.").meta({ minProperties: 1 });
+var positiveDecimal = usageUnitDecimalSchema.refine((text) => {
+  const value = Number(text);
+  const rendered = value < 1e-6 ? value.toFixed(MAX_USAGE_UNIT_SCALE) : String(value);
+  return value > 0 && parseUsageUnitDecimal(text, MAX_USAGE_UNIT_SCALE) === parseUsageUnitDecimal(rendered, MAX_USAGE_UNIT_SCALE);
+}, "Expected a positive decimal representable by the limit constructor.");
+var temporal = external_exports.discriminatedUnion("strategy", [
+  external_exports.strictObject({ strategy: external_exports.enum(["fixed_window", "sliding_window"]) }, strict),
+  external_exports.strictObject({
+    strategy: external_exports.literal("token_bucket"),
+    bucketCapacity: positiveDecimal,
+    refillRatePerSecond: positiveDecimal
+  }, strict)
+]);
+var meterLimit = external_exports.strictObject({
+  op: external_exports.literal("meter.limit"),
+  planKey,
+  meterKey: stableCommerceKeySchema,
+  window: namedWindowSchema.shape.name,
+  value: external_exports.strictObject({ capacity: count2, temporal: temporal.optional() }, strict).nullable()
+}, strict).superRefine(({ window, value }, ctx) => {
+  const options = value?.temporal;
+  if (value && options?.strategy === "token_bucket")
+    refineTemporalLimitConfiguration({
+      window: { type: "named", name: window },
+      capacity: value.capacity,
+      strategy: options.strategy,
+      bucketCapacity: Number(options.bucketCapacity),
+      refillRatePerSecond: Number(options.refillRatePerSecond)
+    }, ctx);
+});
+var usage = external_exports.array(stableCommerceKeySchema).min(1).refine(unique, "Offering keys must be unique.").transform((keys2) => keys2.sort(compareUtf16CodeUnits));
+var selector = external_exports.strictObject({
+  measurementKey: stableCommerceKeySchema,
+  item: catalogItemSchema.omit({ modality: true }).optional(),
+  where: pricingCatalogEntrySchema.shape.where
+}, strict);
+var addedPlan = external_exports.strictObject({
+  /** A plan in the code. The new plan starts as a copy of it. */
+  from: planKey,
+  name: planSpecObjectSchema.shape.name
+}, strict);
+var addedPack = external_exports.strictObject({
+  priceUsdMinor: acceptedTopUpPriceUsdMinorSchema,
+  /** The offerings its credit pays for. */
+  usage,
+  /** The plans that sell it. */
+  plans: external_exports.array(planKey).min(1).refine(unique, "Plan keys must be unique.").transform((keys2) => keys2.sort(compareUtf16CodeUnits))
+}, strict);
+var operation2 = external_exports.discriminatedUnion("op", [
+  external_exports.strictObject({ op: external_exports.literal("plan"), planKey, value: addedPlan.nullable() }, strict).refine((edit) => edit.value?.from !== edit.planKey, "A plan cannot be a copy of itself."),
+  external_exports.strictObject({
+    op: external_exports.literal("plan.description"),
+    planKey,
+    value: planSpecObjectSchema.shape.description.unwrap()
+  }, strict),
+  external_exports.strictObject({
+    op: external_exports.literal("plan.details"),
+    planKey,
+    value: planSpecObjectSchema.shape.details.unwrap()
+  }, strict),
+  external_exports.strictObject({ op: external_exports.literal("plan.selfServe"), planKey, value: external_exports.boolean() }, strict),
+  external_exports.strictObject({ op: external_exports.literal("plan.trial"), planKey, value: trial.nullable() }, strict),
+  // A zero fee would remove the subscription. All prices are integer USD cents.
+  external_exports.strictObject({
+    op: external_exports.literal("plan.price"),
+    planKey,
+    value: recurringFeeMinorSchema.positive()
+  }, strict),
+  external_exports.strictObject({
+    op: external_exports.literal("plan.interval"),
+    planKey,
+    value: billingPlanSchema.shape.recurringFee.unwrap().shape.interval
+  }, strict),
+  meterLimit,
+  external_exports.strictObject({
+    op: external_exports.literal("resource.limit"),
+    planKey,
+    resourceKey: stableCommerceKeySchema,
+    value: count2.nullable()
+  }, strict),
+  external_exports.strictObject({
+    op: external_exports.literal("included.amount"),
+    planKey,
+    unit: billingUsageUnitSchema,
+    cadence: external_exports.enum(["once", "membership_period"]),
+    usage,
+    value: usageUnitDecimalSchema.nullable()
+  }, strict),
+  // One amount in cents determines both the price and the matching USD grant.
+  external_exports.strictObject({
+    op: external_exports.literal("topUp.pack"),
+    topUpKey: stableCommerceKeySchema,
+    value: external_exports.union([acceptedTopUpPriceUsdMinorSchema, addedPack]).nullable()
+  }, strict),
+  external_exports.strictObject({
+    op: external_exports.literal("catalog.rate"),
+    pricingFamilyKey: stableCommerceKeySchema,
+    selector,
+    value: exactRationalSchema
+  }, strict)
+], {
+  error: (issue2) => {
+    const input2 = issue2.input;
+    if (input2 && typeof input2 === "object" && "op" in input2 && typeof input2.op === "string")
+      return exclusion(input2.op);
+    return "Expected a named edit operation.";
+  }
+});
+function editTargetKey({ value: _value, ...target2 }) {
+  return canonicalize(target2);
+}
+var EditSetV1 = external_exports.strictObject({
+  schemaVersion: external_exports.literal(1),
+  edits: external_exports.array(operation2).max(256)
+}, strict).superRefine((set2, ctx) => {
+  const seen = /* @__PURE__ */ new Set();
+  set2.edits.forEach((edit, index) => {
+    const target2 = editTargetKey(edit);
+    if (seen.has(target2))
+      ctx.addIssue({
+        code: "custom",
+        path: ["edits", index],
+        message: `Duplicate edit target ${target2}`
+      });
+    seen.add(target2);
+  });
+  const removed = new Set(set2.edits.flatMap((e) => e.op === "plan" && !e.value ? [e.planKey] : []));
+  set2.edits.forEach((edit, index) => {
+    if (edit.op !== "plan" && "planKey" in edit && removed.has(edit.planKey))
+      ctx.addIssue({
+        code: "custom",
+        path: ["edits", index],
+        message: `Leave out the other edits of ${edit.planKey}. The set removes this plan.`
+      });
+  });
+  if (Buffer.byteLength(canonicalize(set2)) > MAX_EDIT_SET_BYTES)
+    ctx.addIssue({
+      code: "custom",
+      message: `Edit set exceeds ${MAX_EDIT_SET_BYTES} bytes.`
+    });
+});
+function canonicalEditSetJson(input2) {
+  const set2 = EditSetV1.parse(input2);
+  set2.edits.sort((a, b) => compareUtf16CodeUnits(editTargetKey(a), editTargetKey(b)));
+  return canonicalize(set2);
+}
+function editSetDigest(input2) {
+  return createHash3("sha256").update(canonicalEditSetJson(input2)).digest("hex");
+}
 
 // ../contracts/dist/events/actor-schema.js
 var externalIdentitySchema = external_exports.object({
@@ -33094,6 +33559,31 @@ var frontendActivationScopeTombstoneResponseSchema = external_exports.object({
   tombstoned: external_exports.literal(true),
   replay: external_exports.boolean()
 }).strict();
+var sha256 = external_exports.string().regex(/^[a-f0-9]{64}$/);
+var commitSha = external_exports.string().regex(/^[a-f0-9]{40}$/);
+var manifestEditSchema = external_exports.strictObject({
+  purpose: external_exports.literal("preview"),
+  productionRevisionId: external_exports.string().min(1).max(256),
+  editSet: EditSetV1,
+  editSetDigest: sha256
+}).refine(
+  (edit) => editSetDigest(edit.editSet) === edit.editSetDigest,
+  // The canonicalizer parses its input too. Never run it on a set with
+  // non-fatal validation issues (for example a duplicate target).
+  {
+    message: "Edit digest mismatch",
+    when: ({ issues }) => issues.length === 0
+  }
+);
+var manifestEditArtifactSchema = external_exports.strictObject({
+  cleanIrHash: sha256,
+  commitSha,
+  buildId: external_exports.string().min(1),
+  sdkVersion: external_exports.string().min(1),
+  irHash: sha256,
+  editSetDigest: sha256,
+  consumptionDigest: sha256
+});
 var manifestBuildRequestSchema = external_exports.object({
   requestId: external_exports.string().regex(/^manifest_[a-f0-9]{64}$/),
   supersessionOrder: external_exports.number().int().positive(),
@@ -33104,6 +33594,7 @@ var manifestBuildRequestSchema = external_exports.object({
   ref: external_exports.string().min(1),
   buildCmd: external_exports.string().min(1).nullish(),
   kind: external_exports.literal("manifest"),
+  edit: manifestEditSchema.optional(),
   supersede: external_exports.boolean().nullish(),
   supersessionLane: buildSupersessionLaneSchema.nullish(),
   orgId: external_exports.string().min(1),
@@ -33112,7 +33603,7 @@ var manifestBuildRequestSchema = external_exports.object({
   causationId: activityIdSchema.nullish(),
   businessId: external_exports.string().min(1),
   environmentId: external_exports.string().min(1).nullish()
-}).strict();
+}).strict().refine((request) => !request.edit || request.supersede === false && request.environmentId == null && commitSha.safeParse(request.ref).success, "Edit previews require an exact production commit without supersession");
 var manifestBuildNotificationSchema = external_exports.object({
   id: external_exports.string().min(1),
   buildId: external_exports.string().min(1),
@@ -33153,6 +33644,7 @@ var manifestBuildNotificationResultSchema = external_exports.object({
   repoProviderId: external_exports.string().min(1),
   ref: external_exports.string().min(1),
   outcome: terminalBuildStatusSchema,
+  editArtifact: manifestEditArtifactSchema.optional(),
   irJson: external_exports.json().nullable(),
   irHash: external_exports.string().min(1).nullable(),
   sdkVersion: external_exports.string().min(1).nullable(),
@@ -33163,6 +33655,13 @@ var manifestBuildNotificationResultSchema = external_exports.object({
     ctx.addIssue({
       code: external_exports.ZodIssueCode.custom,
       message: "a successful manifest result requires irJson, irHash, and sdkVersion"
+    });
+  }
+  const artifact = result.editArtifact;
+  if (artifact && (result.outcome !== "SUCCEEDED" || artifact.buildId !== result.buildId || artifact.commitSha !== result.ref || artifact.irHash !== result.irHash || artifact.sdkVersion !== result.sdkVersion)) {
+    ctx.addIssue({
+      code: "custom",
+      message: "Edit artifact identity mismatch"
     });
   }
   if (!manifestNotificationResultPayloadIsWithinLimit(result)) {
@@ -33348,24 +33847,8 @@ var buildLatestResponseSchema = external_exports.strictObject({
   builds: external_exports.array(buildReadRecordSchema).max(1e3)
 });
 
-// ../contracts/dist/commerce/money.js
-var MAX_LEDGER_NANOS = (1n << 63n) - 1n;
-var MONETARY_AMOUNT_OUT_OF_DOMAIN = "MONETARY_AMOUNT_OUT_OF_DOMAIN";
-var AMOUNT_DOMAIN_MESSAGE = "monetary amount exceeds the non-negative signed-int64 nanodollar domain";
-var amountNanosDecimalSchema = external_exports.string().regex(/^(0|[1-9][0-9]*)$/).max(19).superRefine((value, ctx) => {
-  if (!/^(0|[1-9][0-9]*)$/.test(value))
-    return;
-  if (BigInt(value) > MAX_LEDGER_NANOS) {
-    ctx.addIssue({
-      code: external_exports.ZodIssueCode.custom,
-      message: AMOUNT_DOMAIN_MESSAGE,
-      params: { code: MONETARY_AMOUNT_OUT_OF_DOMAIN }
-    });
-  }
-});
-
 // ../contracts/dist/commerce/releases.js
-import { createHash as createHash2 } from "node:crypto";
+import { createHash as createHash4 } from "node:crypto";
 
 // ../contracts/dist/plans/spec/subscriber-change-policy.js
 var subscriberChangeActionSchema = external_exports.enum(["immediate", "period_end"]);
@@ -33537,7 +34020,7 @@ var commercialReleaseManifestBodyV1Schema = external_exports.object({
 var COMMERCIAL_RELEASE_MANIFEST_HASH_MISMATCH = "COMMERCIAL_RELEASE_MANIFEST_HASH_MISMATCH";
 var COMMERCIAL_RELEASE_MANIFEST_HASH_DOMAIN = "farthershore:commercial-release-manifest:v1\n";
 function computeCommercialReleaseManifestHash(manifestBody) {
-  const hex3 = createHash2("sha256").update(COMMERCIAL_RELEASE_MANIFEST_HASH_DOMAIN, "utf8").update(canonicalize(manifestBody), "utf8").digest("hex");
+  const hex3 = createHash4("sha256").update(COMMERCIAL_RELEASE_MANIFEST_HASH_DOMAIN, "utf8").update(canonicalize(manifestBody), "utf8").digest("hex");
   return `sha256_${hex3}`;
 }
 var commercialReleaseVersionSchema = external_exports.object({
@@ -34201,8 +34684,8 @@ var commercialServingTargetsSchema = external_exports.record(external_exports.st
       addCommerceIssue(ctx, "bound cohort key must be a positive safe-integer decimal string", [bound]);
       continue;
     }
-    for (const [compiledPlanId, target] of Object.entries(plans)) {
-      if (isSequenceDecimal(target.servedSequenceNumber) && BigInt(target.servedSequenceNumber) < BigInt(bound)) {
+    for (const [compiledPlanId, target2] of Object.entries(plans)) {
+      if (isSequenceDecimal(target2.servedSequenceNumber) && BigInt(target2.servedSequenceNumber) < BigInt(bound)) {
         addCommerceIssue(ctx, "servedSequenceNumber must not precede the bound cohort", [bound, compiledPlanId, "servedSequenceNumber"]);
       }
     }
@@ -34369,8 +34852,8 @@ var amountSchema = external_exports.string().regex(amountPattern).refine((amount
 });
 var productCostQuantitiesSchema = ownKeyRecord(external_exports.number().finite().nonnegative(), external_exports.string().min(1).max(PRODUCT_COST_LIMITS.quantityKeyChars).regex(/^[a-z][a-z0-9_]*$/)).refine((value) => {
   const prototype = Object.getPrototypeOf(value);
-  const count = Object.keys(value).length;
-  return (prototype === Object.prototype || prototype === null) && count >= 1 && count <= PRODUCT_COST_LIMITS.quantityCount;
+  const count3 = Object.keys(value).length;
+  return (prototype === Object.prototype || prototype === null) && count3 >= 1 && count3 <= PRODUCT_COST_LIMITS.quantityCount;
 });
 var reportedProductCostSchema = external_exports.object({
   id: external_exports.string().regex(/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/),
@@ -34481,25 +34964,25 @@ var productEventsBatchResponseSchema = external_exports.object({
 
 // ../contracts/dist/backend-connections.js
 var PRODUCTION_ENVIRONMENT_SCOPE = "prod";
-var selector = external_exports.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]*$/);
+var selector2 = external_exports.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]*$/);
 var secretKeyAuthoritySchema = external_exports.object({
-  organizationId: selector,
-  businessId: selector,
-  backendId: selector.optional(),
-  environmentId: selector.optional()
+  organizationId: selector2,
+  businessId: selector2,
+  backendId: selector2.optional(),
+  environmentId: selector2.optional()
 }).strict();
 var deploymentTargetSchema = external_exports.object({
-  backend: selector,
-  environment: selector.refine((value) => value !== "all" && value !== "non-production", "Expected one explicit environment")
+  backend: selector2,
+  environment: selector2.refine((value) => value !== "all" && value !== "non-production", "Expected one explicit environment")
 }).strict();
 var resolvedDeploymentIdentitySchema = external_exports.object({
-  organizationId: selector,
-  businessId: selector,
-  backendId: selector,
+  organizationId: selector2,
+  businessId: selector2,
+  backendId: selector2,
   /** BusinessEnvironment.id, or the production scope with Business.environmentEpoch. */
   environmentId: external_exports.union([
     external_exports.literal(PRODUCTION_ENVIRONMENT_SCOPE),
-    selector.refine((value) => !["production", "all", "non-production"].includes(value), "Expected an environment id or the production scope")
+    selector2.refine((value) => !["production", "all", "non-production"].includes(value), "Expected an environment id or the production scope")
   ]),
   environmentVersion: external_exports.number().int().nonnegative()
 }).strict().readonly();
@@ -34512,7 +34995,13 @@ var BACKEND_CONNECTION_ERROR_CODES = [
   "NETWORK_LIMIT_REACHED",
   "NETWORK_SCOPE_MISMATCH",
   "RULE_CONFLICT",
-  "OUTCOME_UNCERTAIN"
+  "OUTCOME_UNCERTAIN",
+  /** Retryable: the network has not finished provisioning. Nothing was consumed. */
+  "NETWORK_NOT_READY",
+  /** Retryable: the environment has no accepted contract yet; it is being built. */
+  "ENVIRONMENT_NOT_BUILT",
+  /** Retryable: the environment has no accepted contract and its latest build failed. */
+  "ENVIRONMENT_BUILD_FAILED"
 ];
 var backendConnectionErrorCodeSchema = external_exports.enum(BACKEND_CONNECTION_ERROR_CODES);
 var networkLimitReachedSchema = external_exports.object({
@@ -34528,24 +35017,29 @@ var backendConnectionErrorSchema = external_exports.union([
   }).strict()
 ]);
 var runtimeSessionSchema = external_exports.object({
-  id: selector,
+  id: selector2,
   identity: resolvedDeploymentIdentitySchema,
   expiresAt: external_exports.iso.datetime()
 }).strict();
 var scopeShape = external_exports.discriminatedUnion("scope", [
   external_exports.object({ scope: external_exports.literal("org") }).strict(),
-  external_exports.object({ scope: external_exports.literal("business"), businessId: selector }).strict()
+  external_exports.object({ scope: external_exports.literal("business"), businessId: selector2 }).strict()
 ]);
 var networkFields = {
-  id: selector,
-  organizationId: selector,
+  id: selector2,
+  organizationId: selector2,
   name: external_exports.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/),
-  state: external_exports.enum(["active", "grace", "suspended"]),
+  /** `pending`: wanted but not yet provisioned, so it carries no traffic. */
+  state: external_exports.enum(["pending", "active", "grace", "suspended"]),
   graceUntil: external_exports.iso.datetime().nullable()
 };
 var networkSchema = external_exports.union(scopeShape.options.map((option) => option.extend(networkFields).strict()));
-var createNetworkRequestSchema = external_exports.union(scopeShape.options.map((option) => option.extend({ organizationId: selector, name: networkFields.name }).strict()));
-var listNetworksRequestSchema = external_exports.object({ organizationId: selector }).strict();
+var createNetworkRequestSchema = external_exports.object({
+  organizationId: selector2,
+  businessId: selector2,
+  name: networkFields.name.optional()
+}).strict();
+var listNetworksRequestSchema = external_exports.object({ organizationId: selector2 }).strict();
 var listNetworksResponseSchema = external_exports.object({ data: external_exports.array(networkSchema) }).strict();
 var localTargetUrlSchema = external_exports.string().refine((value) => {
   if (!/^https?:\/\/(?:\[[0-9a-fA-F:]+\]|[A-Za-z0-9.-]+):[0-9]+\/?$/.test(value))
@@ -34559,34 +35053,1524 @@ var localTargetUrlSchema = external_exports.string().refine((value) => {
   }
 }, "Expected an HTTP(S) host and explicit port");
 var ingressRuleSchema = external_exports.object({
-  id: selector,
-  networkId: selector,
+  id: selector2,
+  networkId: selector2,
   identity: resolvedDeploymentIdentitySchema,
   localTargetUrl: localTargetUrlSchema
 }).strict();
 var prepareIngressRuleRequestSchema = external_exports.object({
-  networkId: selector,
+  networkId: selector2,
   target: deploymentTargetSchema,
   localTargetUrl: localTargetUrlSchema
 }).strict();
+var prepareIngressRuleResponseSchema = ingressRuleSchema.extend({
+  /** True when this call made the rule, false when it already existed. Absent
+   * from a platform that does not say. */
+  created: external_exports.boolean().optional(),
+  /** False while the network is still being set up and requests do not reach
+   * the rule yet. Absent from a platform that does not say. */
+  serving: external_exports.boolean().optional()
+});
 var removeIngressRuleRequestSchema = external_exports.object({
-  networkId: selector,
-  ruleId: selector,
+  networkId: selector2,
+  ruleId: selector2,
   identity: resolvedDeploymentIdentitySchema
 }).strict();
-var removeIngressRuleResponseSchema = external_exports.object({ ruleId: selector, removed: external_exports.literal(true) }).strict();
-var ingressRuleStatusRequestSchema = external_exports.object({ networkId: selector, ruleId: selector }).strict();
+var removeIngressRuleResponseSchema = external_exports.object({ ruleId: selector2, removed: external_exports.literal(true) }).strict();
+var ingressRuleStatusRequestSchema = external_exports.object({ networkId: selector2, ruleId: selector2 }).strict();
 var ingressRuleStatusResponseSchema = external_exports.object({
   rule: ingressRuleSchema,
   state: external_exports.enum(["pending", "serving", "stopped", "removed"])
+}).strict();
+var connectorRulesRequestSchema = external_exports.object({
+  credentialId: selector2,
+  credential: external_exports.string().min(1).max(512)
+}).strict();
+var connectorRuleSchema = external_exports.object({
+  ruleId: selector2,
+  businessId: selector2,
+  backendId: selector2,
+  /** Null for production. */
+  environmentId: selector2.nullable(),
+  environmentVersion: external_exports.number().int().nonnegative(),
+  originHostname: external_exports.string().min(1),
+  localTarget: localTargetUrlSchema,
+  /** `pending` rules are wanted but not yet receiving traffic. */
+  state: external_exports.enum(["pending", "active"])
+}).strict();
+var connectorRulesResponseSchema = external_exports.object({
+  networkId: selector2,
+  connectionVersion: external_exports.number().int().positive(),
+  version: external_exports.string().min(1),
+  authorityExpiresAt: external_exports.iso.datetime(),
+  rules: external_exports.array(connectorRuleSchema)
+}).strict();
+var connectorRenewResponseSchema = external_exports.object({
+  authorityExpiresAt: external_exports.iso.datetime(),
+  expiresInSeconds: external_exports.number().int().positive(),
+  renewAfterSeconds: external_exports.number().int().positive()
 }).strict();
 var tunnelEntitlementSchema = external_exports.object({
   networks: external_exports.number().int().min(0).max(10),
   businessScoped: external_exports.boolean()
 }).strict();
+var NETWORK_ENROLLMENT_MIN_TTL_SECONDS = 60;
+var NETWORK_ENROLLMENT_MAX_TTL_SECONDS = 3600;
+var networkEnrollmentIssueRequestSchema = external_exports.object({
+  machinePublicKey: external_exports.string().min(1).max(4096),
+  ttlSeconds: external_exports.number().int().min(NETWORK_ENROLLMENT_MIN_TTL_SECONDS).max(NETWORK_ENROLLMENT_MAX_TTL_SECONDS).optional()
+}).strict();
+
+// ../contracts/dist/tolerant-reader.js
+function tolerantReader(schema) {
+  return relax(schema, /* @__PURE__ */ new Map());
+}
+function relax(schema, seen) {
+  const known = seen.get(schema);
+  if (known)
+    return known;
+  const relaxed = relaxOne(schema, seen);
+  seen.set(schema, relaxed);
+  return relaxed;
+}
+function relaxOne(schema, seen) {
+  if (schema instanceof external_exports.ZodObject) {
+    const source = schema.def.shape;
+    const shape = {};
+    for (const key of Object.keys(source)) {
+      Object.defineProperty(shape, key, {
+        enumerable: true,
+        get: () => relax(source[key], seen)
+      });
+    }
+    return schema.clone({ ...schema.def, shape, catchall: void 0 });
+  }
+  if (schema instanceof external_exports.ZodArray) {
+    return schema.clone({
+      ...schema.def,
+      element: relax(schema.def.element, seen)
+    });
+  }
+  if (schema instanceof external_exports.ZodOptional || schema instanceof external_exports.ZodNullable || schema instanceof external_exports.ZodDefault || schema instanceof external_exports.ZodReadonly) {
+    return schema.clone({
+      ...schema.def,
+      innerType: relax(schema.def.innerType, seen)
+    });
+  }
+  if (schema instanceof external_exports.ZodUnion) {
+    return schema.clone({
+      ...schema.def,
+      options: schema.def.options.map((option) => relax(option, seen))
+    });
+  }
+  if (schema instanceof external_exports.ZodRecord) {
+    return schema.clone({
+      ...schema.def,
+      valueType: relax(schema.def.valueType, seen)
+    });
+  }
+  return schema;
+}
+
+// ../contracts/dist/plans/spec/counted-resources.js
+var countedResourceScopeSchema = external_exports.enum(["subscription", "subject"]);
+var countedResourceCountSourceSchema = external_exports.enum([
+  "reported",
+  "action_inferred"
+]);
+var countedResourceNameSchema = external_exports.string().min(1).max(100).regex(/^[a-z0-9_.:-]+$/);
+var countedResourceSchema = external_exports.object({
+  name: countedResourceNameSchema,
+  display: external_exports.string().min(1).max(120).optional(),
+  scope: countedResourceScopeSchema.default("subscription"),
+  subjectType: external_exports.string().min(1).max(64).regex(/^[a-zA-Z0-9_.:-]+$/).optional(),
+  countSource: countedResourceCountSourceSchema.default("reported")
+}).superRefine((resource, ctx) => {
+  if (resource.scope === "subject" && !resource.subjectType) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["subjectType"],
+      message: "subjectType is required when resource scope is subject"
+    });
+  }
+  if (resource.scope === "subscription" && resource.subjectType) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["subjectType"],
+      message: "subjectType is only valid for subject-scoped counted resources"
+    });
+  }
+});
+var countedResourcesSchema = external_exports.array(countedResourceSchema).max(100).default([]);
+
+// ../contracts/dist/plans/spec/backend-layer.js
+var BACKEND_ID_PATTERN = /^[a-z0-9][a-z0-9_-]*$/;
+var backendIdSchema = external_exports.string().min(1).max(64).regex(BACKEND_ID_PATTERN, "backend id must be a lowercase slug ([a-z0-9][a-z0-9_-]*)");
+var backendTransportModeSchema = external_exports.enum(["direct", "tunnel"]);
+var backendTransportRunnerSchema = external_exports.enum(["embedded", "sidecar"]);
+var backendTransportSchema = external_exports.object({
+  mode: backendTransportModeSchema.default("direct"),
+  runner: backendTransportRunnerSchema.optional()
+}).strict();
+var backendVerificationSchema = external_exports.object({
+  required: external_exports.literal(true).default(true)
+}).strict();
+var backendDefinitionSchema = external_exports.object({
+  /** Human-friendly label. Defaults to the id when omitted. */
+  name: external_exports.string().min(1).max(120).optional(),
+  /** Stable slug for the backend (origin-hostname / token scoping). Defaults
+   *  to the id when omitted. */
+  slug: backendIdSchema.optional(),
+  transport: backendTransportSchema.default({ mode: "direct" }),
+  verification: backendVerificationSchema.default({ required: true }),
+  /** Meter allow-list. Omitted = all product meters allowed. */
+  meters: external_exports.array(external_exports.string().min(1).max(64)).max(100).optional(),
+  /** Marks the default backend when a product declares more than one. At
+   *  most one backend may set this (compiler enforces / AMBIGUOUS_DEFAULT). */
+  default: external_exports.boolean().optional()
+}).strict();
+var businessBackendBlockSchema = external_exports.record(backendIdSchema, backendDefinitionSchema);
+var routeBackendBindingSchema = backendIdSchema;
+var BACKEND_DIAGNOSTIC_CODES = {
+  backendRequiredForRoute: "BACKEND_REQUIRED_FOR_ROUTE",
+  unknownBackendInRoute: "UNKNOWN_BACKEND_IN_ROUTE",
+  ambiguousDefaultBackend: "AMBIGUOUS_DEFAULT_BACKEND",
+  routeMeterNotAllowedByBackend: "ROUTE_METER_NOT_ALLOWED_BY_BACKEND",
+  unknownMeterInBackend: "UNKNOWN_METER_IN_BACKEND"
+};
+function resolveDefaultBackendId(backends) {
+  const ids = Object.keys(backends ?? {});
+  if (ids.length === 0)
+    return { defaultId: null, ambiguous: false };
+  if (ids.length === 1)
+    return { defaultId: ids[0], ambiguous: false };
+  const explicit = ids.filter((id2) => backends[id2]?.default === true);
+  if (explicit.length === 1) {
+    return { defaultId: explicit[0], ambiguous: false };
+  }
+  return { defaultId: null, ambiguous: true };
+}
+
+// ../contracts/dist/plans/spec/routes-layer.js
+var cacheProfileSchema = external_exports.enum(["long", "short", "blocking"]).default("long");
+var MAX_ROUTE_TIMEOUT_MS = 6e5;
+var routeMatchSchema = external_exports.object({
+  method: external_exports.enum(["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]),
+  path: external_exports.string().min(1).max(500).regex(/^\/[a-zA-Z0-9_/:.{}-]*$/, "path must be a concrete route starting with /; wildcard segments are reserved for meterRoutes selectors").refine((path) => !path.split("/").some((segment) => ["{__fs_rest}", ":__fs_rest", "[__fs_rest]"].includes(segment)), "reserved greedy path parameters are only valid in non-granting meter selectors")
+});
+function statusPolicyPartIsValid(part) {
+  const trimmed = part.trim();
+  if (!trimmed)
+    return false;
+  const [startRaw, endRaw, extra] = trimmed.split("-");
+  if (extra !== void 0 || !/^\d{3}$/.test(startRaw ?? ""))
+    return false;
+  const start = Number(startRaw);
+  const end = endRaw === void 0 ? start : Number(endRaw);
+  if (endRaw !== void 0 && !/^\d{3}$/.test(endRaw))
+    return false;
+  return start >= 100 && start <= 599 && end >= 100 && end <= 599 && start <= end;
+}
+function isRouteStatusCodePolicyString(value) {
+  return value.split(",").every(statusPolicyPartIsValid);
+}
+var routeStatusCodePolicySchema = external_exports.union([
+  external_exports.string().min(1).max(100).refine(isRouteStatusCodePolicyString, {
+    message: "onStatusCodes must be comma-separated HTTP status codes or numeric ranges, e.g. 200-299,304"
+  }),
+  external_exports.array(external_exports.number().int().min(100).max(599)).min(1).max(100)
+]);
+var routeAuthModeSchema = external_exports.enum(["public", "required"]);
+var routeRetryOnSchema = external_exports.enum(["network", "5xx"]);
+var routeRetryPolicySchema = external_exports.object({
+  /** Total attempts INCLUDING the first, 1..3. `2` = one retry. */
+  maxAttempts: external_exports.number().int().min(1).max(3),
+  /** Outcomes that qualify for a retry; at least one. */
+  retryOn: external_exports.array(routeRetryOnSchema).min(1).max(2),
+  /** Exponential backoff between attempts, all times in milliseconds. */
+  backoff: external_exports.object({
+    /** First backoff delay in ms. */
+    base: external_exports.number().int().min(0).max(6e4),
+    /** Backoff ceiling in ms (`>= base`). */
+    max: external_exports.number().int().min(0).max(6e4),
+    /** Jitter fraction applied to each delay, 0..1. */
+    jitter: external_exports.number().min(0).max(1)
+  }).strict().refine((b) => b.max >= b.base, {
+    message: "retry.backoff.max must be >= retry.backoff.base"
+  }),
+  /** Per-origin retry budget: retries may not exceed this fraction of
+   *  recent requests (anti-retry-storm). 0..1; the safe default is 0.1. */
+  budgetRatio: external_exports.number().min(0).max(1)
+}).strict();
+var routeSurfaceSchema = external_exports.enum([
+  "ui",
+  "api",
+  "agent",
+  "webhook",
+  "cli"
+]);
+var SURFACE_RANK = new Map(routeSurfaceSchema.options.map((s, i) => [s, i]));
+var routeSurfacesSchema = external_exports.array(routeSurfaceSchema).min(1).refine((surfaces) => surfaces.every((s, i) => i === 0 || (SURFACE_RANK.get(s) ?? -1) > (SURFACE_RANK.get(surfaces[i - 1]) ?? -1)), {
+  message: "surfaces must be a canonical set: unique and sorted by surface order (ui, api, agent, webhook, cli)"
+});
+var routePolicySchema = external_exports.object({
+  /** Auth requirement for this route. Absent = product-ambient (required). */
+  authMode: routeAuthModeSchema.optional(),
+  /** Overall request timeout (ms). Absent = tenant/platform default. */
+  timeoutMs: external_exports.number().int().min(1).max(MAX_ROUTE_TIMEOUT_MS).optional(),
+  /** Idle/TTFB timeout (ms). Absent = tenant/platform default. */
+  idleTimeoutMs: external_exports.number().int().min(1).max(MAX_ROUTE_TIMEOUT_MS).optional(),
+  /** Declarative upstream retry policy. Absent = no retry. */
+  retry: routeRetryPolicySchema.optional(),
+  /** Consumer-principal subject requirement (D4) the gateway enforces (403
+   *  `member_subject_required` / `service_subject_required`). Absent = "any"
+   *  (no requirement) — the irHash treats absence-vs-presence as meaningful,
+   *  so an unrestricted route stays byte-identical. */
+  subject: external_exports.enum(["member", "service"]).optional(),
+  /** CALLABILITY axis — allowlist of credential surfaces the gateway admits.
+   *  Absent = all admitted (the implicit "hybrid" state). A non-empty, unique,
+   *  canonically-sorted set (the Business SDK guarantees the ordering so the
+   *  irHash stays stable). The gateway enforces membership of the caller's
+   *  surface; a miss denies (status per `hidden`). Enforced today only for
+   *  ui|api. */
+  surfaces: routeSurfacesSchema.optional(),
+  /** VISIBILITY axis — true excludes the route from the generated API
+   *  reference AND from grantable API-key scopes. Absent/false = listed. A
+   *  pure docs/scope property, NOT a runtime gate (but it selects the deny
+   *  STATUS on a callability miss: hidden → 404, visible → 403). */
+  hidden: external_exports.boolean().optional()
+}).strict();
+var routeLimitOverrideSchema = external_exports.object({
+  /** Metered dimension the cap applies to. Defaults to `requests` — the
+   *  platform's native per-call count present on every plan. */
+  dimension: external_exports.string().min(1).max(64).default("requests"),
+  /** Window. Named windows are translated to seconds by the compiler; the
+   *  window length also decides `rate_limit` (< 1 day) vs `quota` (>= 1 day). */
+  window: external_exports.union([
+    external_exports.object({
+      type: external_exports.literal("named"),
+      name: external_exports.enum(["second", "minute", "hour", "day", "week", "month"])
+    }),
+    external_exports.object({
+      type: external_exports.literal("custom"),
+      seconds: external_exports.number().int().positive(),
+      label: external_exports.string().min(1).max(64).optional()
+    })
+  ]),
+  /** Capacity in the dimension's native unit. */
+  capacity: external_exports.number().nonnegative(),
+  /** `enforce` denies past capacity (default); `track` records without
+   *  denying. Mirrors the plan-limit `enforcement` axis. */
+  enforcement: external_exports.enum(["enforce", "track"]).default("enforce"),
+  ...temporalLimitFields
+}).strict().superRefine(refineTemporalLimitConfiguration);
+var routeDefinitionSchema = external_exports.object({
+  match: routeMatchSchema,
+  metering: external_exports.object({
+    defaults: meterNameRecordSchema(external_exports.number().finite().nonnegative(), external_exports.string().min(1).max(64)).optional(),
+    reports: external_exports.array(external_exports.string().min(1).max(64)).max(20).optional(),
+    onStatusCodes: routeStatusCodePolicySchema.optional(),
+    postStreamBilling: external_exports.boolean().optional()
+  }).optional(),
+  unmetered: external_exports.boolean().optional(),
+  inheritDefaultMeters: external_exports.boolean().optional(),
+  /** Optional explicit action id. When absent, the stable route identity is
+   *  derived from canonical method + path. */
+  action: external_exports.string().min(1).max(160).regex(/^[a-z0-9_.:-]+$/).refine((id2) => !id2.includes(":") && !/\s/.test(id2), {
+    message: 'action id must not contain ":" or whitespace; ":" is the permission subject:verb separator'
+  }).optional(),
+  /** Repo-owned custom permissions — stamped by the SDK when this route is a
+   *  member of a permission-carrying `fs.group`. Overrides the PERMISSION
+   *  subject the gateway gates on (`<subject>:read|write`); metering/grant
+   *  identity is untouched. Must reference a `business.permissions[]`
+   *  subject (compiler cross-reference pass). Additive + optional — a route
+   *  without it compiles byte-identically to before. */
+  permissionSubject: external_exports.string().regex(CUSTOM_PERMISSION_NAME_PATTERN).optional(),
+  /** Operation-level gateway verb override — requires
+   *  `<permissionSubject>:<permissionVerb>` instead of the method-derived
+   *  read/write default. Only valid alongside `permissionSubject`, and the
+   *  verb must be one the subject declares (manifest cross-reference). */
+  permissionVerb: external_exports.string().regex(CUSTOM_PERMISSION_NAME_PATTERN).optional(),
+  /** BYO-Backend V1 — optional route→backend binding. Omitted = the sole /
+   *  default backend (single-backend products stay zero-config). The schema
+   *  is `.strict()`, so this key MUST be declared here or `parse` throws on
+   *  it (anti-`.strict()`). */
+  backend: routeBackendBindingSchema.optional(),
+  usagePolicy: usagePolicySchema.optional(),
+  /** Per-route auth/timeout/retry policy (FAR-680). Additive + optional: the
+   *  schema is `.strict()`, so this key MUST be declared here for `parse` to
+   *  tolerate it. Absent = zero-config default behavior, byte-identical IR.
+   *  Builders author intent via SDK sugar; the SDK normalizes to this shape. */
+  policy: routePolicySchema.optional(),
+  /** FAR-684 — per-route rate/quota overrides. Absent on the overwhelming
+   *  majority of routes (they inherit the plan defaults); present only when a
+   *  route is explicitly tighter. Each entry compiles to a route-scoped
+   *  `rate_limit` / `quota` ConstraintSpec. Additive + optional — a route
+   *  without it compiles byte-identically to before. */
+  limits: external_exports.array(routeLimitOverrideSchema).min(1).max(8).optional()
+}).strict();
+var routeRuntimeSchema = external_exports.object({
+  rollout_key: external_exports.string().min(1).max(120).regex(/^[a-z0-9_-]+$/, "rollout_key must be lowercase alphanumeric with hyphens/underscores").optional(),
+  /**
+   * Optional runtime flags this layer depends on. The runtime
+   * evaluator AND's the layer's enablement across all referenced
+   * flags. If any flag is disabled, the route returns the configured
+   * fallback (404 by default — see /runtime failure matrix).
+   */
+  required_flags: external_exports.array(external_exports.string().min(1).max(120).regex(/^[a-z0-9_-]+$/)).max(10).optional()
+});
+var routeLayerSchema = external_exports.object({
+  description: external_exports.string().max(500).optional(),
+  /**
+   * Route additions are contractual by default — they expose new API
+   * surface to subscribers. Internal/non-customer-visible routes can
+   * mark themselves `runtime` to allow autonomous agent flips
+   * (invariant #16; see RFC approval matrix).
+   */
+  mutation_class: external_exports.enum(["runtime", "contractual"]).default("contractual"),
+  cacheProfile: cacheProfileSchema,
+  routes: external_exports.array(routeDefinitionSchema).min(1).max(50),
+  runtime: routeRuntimeSchema.default({}),
+  /** Explicit actions declared by this layer. Routes reference them by
+   *  `route.action`; routes without a binding receive implicit actions. */
+  actions: external_exports.array(actionSpecSchema).max(100).optional(),
+  /** BYO-Backend V1 — layer-level default backend binding. Routes in this
+   *  layer with no explicit `route.backend` inherit this; routes may still
+   *  override per-route. Omitted = the product's sole / default backend. */
+  backend: routeBackendBindingSchema.optional()
+}).strict();
+
+// ../contracts/dist/plans/spec/refinements.js
+function rejectUsagePricing(spec, ctx) {
+  if (spec.usagePricing === void 0)
+    return;
+  ctx.addIssue({
+    code: "custom",
+    path: ["usagePricing"],
+    message: "usagePricing is not supported. Define usage.meters.<key>.rating instead."
+  });
+}
+function validatePaidPlanPrices(plans, ctx) {
+  const priceKeys = /* @__PURE__ */ new Map();
+  plans.forEach((plan, index) => {
+    const monthly = planMonthlyPrice(plan);
+    if (monthly === void 0 || monthly <= 0)
+      return;
+    const key = planPriceKey(plan, monthly);
+    const existing = priceKeys.get(key);
+    if (existing) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["plans", index, "recurring_fee_cents"],
+        message: `Paid plan price duplicates plan "${existing}" (${key})`
+      });
+      return;
+    }
+    priceKeys.set(key, plan.key);
+  });
+}
+function validateMeterIdentities(spec, ctx) {
+  for (const issue2 of meterIdentityIssues(spec.metering?.meters ?? [])) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["metering", "meters", issue2.index, issue2.field],
+      message: issue2.message
+    });
+  }
+}
+function validateMeterReferences(spec, ctx) {
+  const runtimeMeterKeys = new Set((spec.metering?.meters ?? []).map((m) => m.key).filter((k) => typeof k === "string" && k.length > 0));
+  const usageMeterKeys = new Set(Object.keys(spec.usage?.meters ?? {}));
+  spec.plans.forEach((plan, index) => {
+    const meters = plan.meters;
+    if (!meters)
+      return;
+    meters.forEach((meter, meterIdx) => {
+      const dim = meter.dimension;
+      if (typeof dim !== "string" || dim.length === 0)
+        return;
+      if (runtimeMeterKeys.has(dim))
+        return;
+      if (usageMeterKeys.has(dim))
+        return;
+      ctx.addIssue({
+        code: "custom",
+        path: ["plans", index, "meters", meterIdx, "dimension"],
+        message: `Plan "${plan.key}" prices meter "${dim}" but no metering.meters[] entry and no usage.meters[] entry declares it.`
+      });
+    });
+  });
+}
+function validateRouteMeters(spec, ctx) {
+  if (!spec.routeCatalog)
+    return;
+  const meterKeys = new Set((spec.metering?.meters ?? []).map((m) => m.key).filter((k) => typeof k === "string" && k.length > 0));
+  let anyRouteDeclaresMeters = false;
+  for (const [layerKey, layer] of Object.entries(spec.routeCatalog)) {
+    const routes = layer.routes ?? [];
+    routes.forEach((route, routeIdx) => {
+      const routeMeters = routeMeterKeys(route);
+      if (routeMeters.length === 0)
+        return;
+      anyRouteDeclaresMeters = true;
+      routeMeters.forEach((meter, meterIdx) => {
+        if (meterKeys.has(meter))
+          return;
+        ctx.addIssue({
+          code: "custom",
+          path: [
+            "routeCatalog",
+            layerKey,
+            "routes",
+            routeIdx,
+            "metering",
+            meterIdx
+          ],
+          message: `Route references unknown meter "${meter}". Declare it in metering.meters[].`
+        });
+      });
+    });
+  }
+  if (anyRouteDeclaresMeters && meterKeys.size === 0) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["metering", "meters"],
+      message: "One or more routes declare metering keys but `metering.meters[]` is empty. Declare meters at the product level first."
+    });
+  }
+}
+function buildReachableMetersByPlan(spec, runtimeMeters) {
+  const out = /* @__PURE__ */ new Map();
+  for (const plan of spec.plans) {
+    out.set(plan.key, /* @__PURE__ */ new Set());
+  }
+  if (!spec.routeCatalog) {
+    for (const set2 of out.values()) {
+      for (const m of runtimeMeters)
+        set2.add(m);
+    }
+    return out;
+  }
+  const routes = Object.values(spec.routeCatalog).flatMap((entry) => entry.routes ?? []);
+  for (const plan of spec.plans) {
+    const reachable = out.get(plan.key);
+    const grants = new Set(plan.routeGrants ?? []);
+    for (const route of routes) {
+      if (route.unmetered === true || !route.path)
+        continue;
+      const routeId = stableRouteScopeId({
+        actionId: route.actionId,
+        method: route.method,
+        path: route.path
+      });
+      if (!grants.has(routeId))
+        continue;
+      for (const meter of routeMeterKeys(route))
+        reachable.add(meter);
+    }
+  }
+  return out;
+}
+function routeMeterKeys(route) {
+  const keys2 = /* @__PURE__ */ new Set();
+  for (const key of Object.keys(route.metering?.defaults ?? {}))
+    keys2.add(key);
+  for (const key of route.metering?.reports ?? [])
+    keys2.add(key);
+  return [...keys2];
+}
+function extractLimitMeterKey(limit) {
+  if (!limit || typeof limit !== "object")
+    return null;
+  const candidate = limit;
+  if (typeof candidate.dimension === "string")
+    return candidate.dimension;
+  return null;
+}
+var SPECIAL_REACHABLE_DIMENSIONS = /* @__PURE__ */ new Set(["credits"]);
+function validateLimitMeterReachability(spec, ctx) {
+  if (!spec.plans || spec.plans.length === 0)
+    return;
+  const runtimeMeters = new Set((spec.metering?.meters ?? []).map((m) => m.key).filter((k) => typeof k === "string" && k.length > 0));
+  const postpaidMeters = new Set((spec.metering?.meters ?? []).filter((m) => m.enforcementType === "postpaid").map((m) => m.key).filter((k) => typeof k === "string" && k.length > 0));
+  const usageMeters = new Set(Object.keys(spec.usage?.meters ?? {}));
+  const reachableByPlan = buildReachableMetersByPlan(spec, runtimeMeters);
+  spec.plans.forEach((plan, planIdx) => {
+    const limits = plan.limits ?? [];
+    const reachable = reachableByPlan.get(plan.key) ?? /* @__PURE__ */ new Set();
+    limits.forEach((limit, limitIdx) => {
+      const ack = limit && typeof limit === "object" ? limit.acknowledgeUnreachable === true : false;
+      if (ack)
+        return;
+      const meterKey = extractLimitMeterKey(limit);
+      if (!meterKey)
+        return;
+      if (reachable.has(meterKey))
+        return;
+      if (usageMeters.has(meterKey))
+        return;
+      if (postpaidMeters.has(meterKey))
+        return;
+      if (SPECIAL_REACHABLE_DIMENSIONS.has(meterKey))
+        return;
+      ctx.addIssue({
+        code: "custom",
+        path: ["plans", planIdx, "limits", limitIdx, "meter"],
+        message: `Plan "${plan.key}" limits meter "${meterKey}" but no directly granted route emits this meter, and the meter is not declared under usage.meters either. Either add a matching routeGrants entry for a route that emits "${meterKey}", declare the meter under metering.meters[] or usage.meters, or set acknowledgeUnreachable: true if the limit is intentional (e.g. soft budget).`
+      });
+    });
+  });
+}
+function validateBackendReferences(spec, ctx) {
+  const backends = spec.backend;
+  if (!backends || Object.keys(backends).length === 0) {
+    const firstRouteLayer = Object.entries(spec.routeCatalog ?? {}).find(([, layer]) => (layer.routes?.length ?? 0) > 0);
+    if (firstRouteLayer) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["backend"],
+        message: `${BACKEND_DIAGNOSTIC_CODES.backendRequiredForRoute}: business declares gateway routes but no backend. Declare at least one backend with \`fs.backend()\`; routes use the sole backend implicitly or may bind it explicitly.`
+      });
+    }
+    return;
+  }
+  const backendIds = new Set(Object.keys(backends));
+  const productMeterKeys = new Set((spec.metering?.meters ?? []).map((m) => m.key).filter((k) => typeof k === "string" && k.length > 0));
+  for (const [backendId, backend] of Object.entries(backends)) {
+    (backend.meters ?? []).forEach((meter, meterIdx) => {
+      if (productMeterKeys.has(meter))
+        return;
+      ctx.addIssue({
+        code: "custom",
+        path: ["backend", backendId, "meters", meterIdx],
+        message: `${BACKEND_DIAGNOSTIC_CODES.unknownMeterInBackend}: backend "${backendId}" allows meter "${meter}" but no metering.meters[] entry declares it.`
+      });
+    });
+  }
+  const { defaultId, ambiguous } = resolveDefaultBackendId(backends);
+  let anyRouteOmitsBinding = false;
+  for (const group of Object.values(spec.routeCatalog ?? {})) {
+    for (const route of group.routes ?? []) {
+      if (route.backend === void 0)
+        anyRouteOmitsBinding = true;
+    }
+  }
+  if (ambiguous && anyRouteOmitsBinding) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["backend"],
+      message: `${BACKEND_DIAGNOSTIC_CODES.ambiguousDefaultBackend}: product declares ${backendIds.size} backends but no single default \u2014 mark exactly one backend \`default: true\` or bind every route explicitly.`
+    });
+  }
+  for (const [layerKey, layer] of Object.entries(spec.routeCatalog ?? {})) {
+    (layer.routes ?? []).forEach((route, routeIdx) => {
+      const boundId = route.backend ?? defaultId;
+      if (route.backend !== void 0 && !backendIds.has(route.backend)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["routeCatalog", layerKey, "routes", routeIdx, "backend"],
+          message: `${BACKEND_DIAGNOSTIC_CODES.unknownBackendInRoute}: route binds backend "${route.backend}" which is not declared in the product \`backend\` block.`
+        });
+        return;
+      }
+      if (!boundId)
+        return;
+      const backend = backends[boundId];
+      const allow = backend?.meters;
+      if (!allow)
+        return;
+      const allowed = new Set(allow);
+      for (const meter of routeMeterKeys(route)) {
+        if (allowed.has(meter))
+          continue;
+        ctx.addIssue({
+          code: "custom",
+          path: ["routeCatalog", layerKey, "routes", routeIdx, "metering"],
+          message: `${BACKEND_DIAGNOSTIC_CODES.routeMeterNotAllowedByBackend}: route meters "${meter}" but backend "${boundId}" does not allow it (backend.meters[] = [${allow.join(", ")}]).`
+        });
+      }
+    });
+  }
+}
+function planMonthlyPrice(plan) {
+  return plan.recurring_fee_cents;
+}
+function planPriceKey(plan, monthly) {
+  void plan;
+  return `USD:month:${monthly}`;
+}
+
+// ../contracts/dist/plans/spec/business.js
+var businessIdentitySchema = external_exports.object({
+  subdomain: external_exports.string().min(1).max(63).regex(/^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/, "Subdomain must be lowercase alphanumeric with optional hyphens")
+});
+var meterEnforcementTypeSchema = external_exports.enum([
+  "exact_pre_request",
+  "estimated_then_settled",
+  "postpaid",
+  "strict_concurrency"
+]);
+var tokenCategorySchema = external_exports.enum(TOKEN_CATEGORIES);
+var meterDefinitionSchema = external_exports.object({
+  key: meterNameField(external_exports.string().min(1).max(64).regex(/^[a-z0-9_]+$/, "Meter key must be lowercase alphanumeric with underscores")),
+  /**
+   * P-FAR-58 — the author-facing meter name when it differs from `key`.
+   * `key` IS the meter's stable identity (every plan/route/commerce/backend
+   * reference and every usage row is keyed by it); `displayKey` is the name
+   * the builder wrote (`fs.meter("api_calls", { id: "requests" })` ⇒
+   * `key: "requests", displayKey: "api_calls"`). Absent ⇒ equal to `key`, so
+   * a rename changes only this field. Additive + optional; uniqueness and
+   * collision rules live in `validateMeterIdentities`.
+   */
+  displayKey: meterNameField(external_exports.string().min(1).max(METER_KEY_MAX_LENGTH).regex(METER_KEY_PATTERN, "Meter displayKey must be lowercase alphanumeric with underscores")).optional(),
+  display: external_exports.string().min(1).max(100),
+  // v0.42.0 — `type: "built-in" | "custom"` removed. The runtime never
+  // read it (gateway estimators key on meter NAME, Stripe meter
+  // creation keys on meter KEY); it was schema documentation. Wizard
+  // pre-fills sensible meters per template (api_calls → `requests`;
+  // ai_usage → `dollars`); Custom template lets builders define keys
+  // freely. Old specs with `type: ...` parse cleanly because Zod
+  // strips unknown fields by default.
+  unit: external_exports.string().max(20).optional(),
+  /** Fixed per-request default applied by Business SDK helpers. */
+  routeDefault: external_exports.number().finite().nonnegative().optional(),
+  /**
+   * Runtime enforcement semantics for this meter. This is compiled into
+   * signed gateway artifacts so the edge chooses reservation, settlement,
+   * postpaid, or strict permit behavior from declarative config rather than from
+   * mutable gateway-side defaults.
+   */
+  enforcementType: meterEnforcementTypeSchema,
+  // ---------------------------------------------------------------------
+  // 0.29.0 — meter aggregation contract (FAR-394 / Phase 1a).
+  //
+  // Mirrors Lago's BillableMetric so a meter defined here can be
+  // pushed to Lago without a translation layer. `aggregation` and
+  // `window` carry safe defaults so existing CompiledPlan rows in
+  // core's DB (which carry historical specs) continue to parse.
+  // The property fields are optional at the schema level; core's
+  // validate-pass (Phase 1b) enforces the conditional requirements
+  // (`valueProperty` required for payload-derived SUM meters) where it has
+  // the cross-field context.
+  // ---------------------------------------------------------------------
+  /**
+   * How to aggregate measured values into a usage figure for the
+   * current `window`. Defaults to `COUNT` (one event = one unit) so
+   * existing meters that didn't declare aggregation continue to work.
+   */
+  aggregation: aggregationSpecSchema.default("COUNT"),
+  /**
+   * Aggregation window. `billing_period` (the default) makes the
+   * meter accumulate across the subscription's billing period.
+   * Sub-period windows (`minute`/`hour`/`day`/`month`) are for
+   * rate-limit-shaped meters where the period boundary is a fixed
+   * wall-clock interval, not the subscription anniversary.
+   */
+  window: external_exports.enum(["minute", "hour", "day", "month", "billing_period"]).default("billing_period"),
+  /**
+   * Property on the event payload to read for `SUM`
+   * aggregation. Optional at the schema level; core's `validate.ts`
+   * (Phase 1b) enforces "required when aggregation is SUM".
+   */
+  valueProperty: external_exports.string().optional(),
+  /**
+   * Optional grouping dimensions. When set, the aggregation is per
+   * unique combination of these properties' values, not a single
+   * scalar. Used for per-region or per-model breakdowns.
+   */
+  groupBy: external_exports.array(external_exports.string()).optional(),
+  /**
+   * Lago-side event code for ingress correlation. Matches Lago's
+   * BillableMetric `code` so events sent to Lago land on the right
+   * meter without a per-meter translation table.
+   */
+  eventCode: external_exports.string().optional(),
+  // ---------------------------------------------------------------------
+  // A3 — AI token-category meter options (usage-limit program).
+  //
+  // All optional + additive: absent on every existing meter, so the compiled
+  // `meterSemantics` for current meters stays byte-identical (and so does the
+  // signed entitlement). They populate `CompiledMeterSemantics.{tokenCategory,
+  // reserveStrategy,pairsWith}` (see `../../entitlements.ts`) so the gateway's
+  // capacity / reserve logic and the dashboard can treat a token meter by
+  // CATEGORY without parsing its key.
+  // ---------------------------------------------------------------------
+  /**
+   * Token category this meter measures, when it is a token meter. Lets the
+   * capacity/reserve logic + dashboard treat token meters by CATEGORY without
+   * parsing the key. T5 widens the set beyond the original
+   * `input | output | context | total` to the full LLM token-accounting
+   * vocabulary: the cache axes (`cached_read_input`, `cache_creation_input`),
+   * the output-budget axes (`max_output`, `estimated_output`, `actual_output`),
+   * and the `streaming_output` axis. Additive: every previously-valid value
+   * still parses, so existing token meters are byte-identical.
+   */
+  tokenCategory: tokenCategorySchema.optional(),
+  /**
+   * How the gateway should RESERVE units for this meter on an estimate-then-
+   * settle path: `reserve_max` (hold the worst-case up front), `estimate`
+   * (hold a heuristic estimate), or `count_actual` (no reserve, count after
+   * the fact). Absent → the meter's existing default.
+   *
+   * T5 — the strategy is authored PER token category to match its use-case: a
+   * HARD QUOTA category reserves conservatively (`reserve_max`, optionally
+   * capped by `reserveCeiling`); a SOFT BILLING category reserves an `estimate`;
+   * a SPEND category reserves conservatively. `count_actual` settles after the
+   * fact (no reservation).
+   */
+  reserveStrategy: external_exports.enum(["reserve_max", "estimate", "count_actual"]).optional(),
+  /**
+   * T5 — optional configured reservation CEILING (in the meter's native unit)
+   * for a conservative `reserve_max` strategy that should not hold the full
+   * theoretical worst case. When set with `reserveStrategy: "reserve_max"`, the
+   * gateway holds at most this many units up front instead of an unbounded
+   * worst-case estimate. Carry-along only here (the gateway-side reserve
+   * behavior is a separate WU). Absent → unbounded worst-case reserve. Additive
+   * + optional.
+   */
+  reserveCeiling: external_exports.number().int().positive().optional(),
+  /**
+   * Key of a meter this one is paired with (e.g. an `input` token meter pairs
+   * with its `output` token meter) so settlement / observability can
+   * correlate the pair. Absent when the meter stands alone.
+   */
+  pairsWith: external_exports.string().min(1).max(64).optional()
+});
+var usageMeasureSchema = meterNameField(external_exports.string().min(1).max(64).regex(/^[a-z0-9_]+$/, "Usage measure must be lowercase alphanumeric with underscores"));
+var usageRatingPricePolicySchema = external_exports.enum(["pass_through", "markup"]);
+var fixedRatingSchema = external_exports.object({
+  source: external_exports.literal("fixed"),
+  rates: external_exports.record(external_exports.string().min(1), meterNameRecordSchema(external_exports.number().int().nonnegative(), usageMeasureSchema))
+});
+var providerCatalogRatingSchema = external_exports.object({
+  source: external_exports.literal("provider_catalog"),
+  catalog: external_exports.string().min(1).max(100),
+  pricePolicy: usageRatingPricePolicySchema.default("pass_through"),
+  markupPercent: external_exports.number().nonnegative().max(1e4).optional(),
+  marginMicros: external_exports.number().int().nonnegative().optional()
+});
+var usageRatingSchema = external_exports.discriminatedUnion("source", [
+  fixedRatingSchema,
+  providerCatalogRatingSchema
+]);
+var usageMeterSchema = external_exports.object({
+  selector: external_exports.string().min(1).max(100).optional(),
+  measures: external_exports.array(usageMeasureSchema).min(1).max(20),
+  rating: usageRatingSchema.optional()
+});
+var usageBlockSchema = external_exports.object({
+  meters: meterNameRecordSchema(usageMeterSchema, external_exports.string().min(1).max(64).regex(/^[a-z0-9_]+$/))
+});
+var routeMeteringSchema = external_exports.object({
+  defaults: meterNameRecordSchema(external_exports.number().finite().nonnegative(), external_exports.string().min(1).max(64)).optional(),
+  reports: external_exports.array(external_exports.string().min(1).max(64)).max(20).optional(),
+  onStatusCodes: routeStatusCodePolicySchema.optional(),
+  postStreamBilling: external_exports.boolean().optional()
+});
+var routeActionMetaSchema = external_exports.object({
+  kind: actionKindSchema,
+  title: external_exports.string().min(1).max(160).optional(),
+  actorType: external_exports.string().min(1).max(64).regex(/^[a-zA-Z0-9_.:-]+$/).optional(),
+  subject: actionSubjectBindingSchema.optional(),
+  audit: actionAuditPolicySchema,
+  resource: actionResourceEffectSchema.optional()
+});
+var routeCatalogRouteSchema = external_exports.object({
+  method: external_exports.enum([
+    "GET",
+    "POST",
+    "PUT",
+    "PATCH",
+    "DELETE",
+    "HEAD",
+    "OPTIONS"
+  ]),
+  // Path is the route under the business's origin. OpenAPI parameter
+  // syntax is supported and translated by the compiler:
+  //   /users/:id   → /users/*
+  //   /users/{id}  → /users/*
+  // Authored wildcard selectors belong to `meterRoutes`, not the grantable
+  // route catalog. The compiler rejects ambiguous compound parameters like
+  // `/foo/:a-:b` — parameter names must occupy whole segments.
+  path: external_exports.string().min(1).max(500).regex(/^\/[a-zA-Z0-9_/:.{}-]*$/, "path must be a concrete route starting with /; wildcard segments are reserved for meterRoutes selectors").refine((path) => !path.split("/").some((segment) => ["{__fs_rest}", ":__fs_rest", "[__fs_rest]"].includes(segment)), "reserved greedy path parameters are only valid in non-granting meter selectors"),
+  /** Stable explicit route identity when the source route binds an action. */
+  actionId: external_exports.string().min(1).max(120).refine((id2) => !id2.includes(":") && !/\s/.test(id2), {
+    message: 'action id must not contain ":" or whitespace; ":" is the permission subject:verb separator'
+  }).optional(),
+  /** Repo-owned custom permissions — when the source route belongs to a
+   *  permission-carrying `fs.group`, the group id overrides the route's
+   *  PERMISSION subject (the gateway gates on `<subject>:read|write`).
+   *  Metering/grant identity (`actionId` / canonical method+path) is
+   *  untouched. Must reference a `business.permissions[]` subject. */
+  permissionSubject: external_exports.string().regex(CUSTOM_PERMISSION_NAME_PATTERN).optional(),
+  /** Operation-level gateway verb override (`<subject>:<verb>` required
+   *  instead of read/write). Present only with `permissionSubject`. */
+  permissionVerb: external_exports.string().regex(CUSTOM_PERMISSION_NAME_PATTERN).optional(),
+  /** Frozen action semantics used by both ROUTES_KV and the signed
+   * entitlement route fallback. Materialized by Core from route layers. */
+  actionMeta: routeActionMetaSchema.optional(),
+  // Explicit no-usage route. Dynamic/static route metering is declared
+  // exclusively under `metering`.
+  unmetered: external_exports.boolean().optional(),
+  metering: routeMeteringSchema.optional(),
+  inheritDefaultMeters: external_exports.boolean().optional(),
+  // BYO-Backend V1 — route→backend binding. The compiler materializes
+  // route layers into this strict route shape, so the key MUST be
+  // declared here or `parse` throws on it (anti-`.strict()`).
+  backend: routeBackendBindingSchema.optional(),
+  // FAR-684 — per-route rate/quota overrides. Materialized from the route
+  // layer's `limits[]` (`business-compiler-service.ts`), read by the
+  // entitlement compiler which emits each as a route-scoped `rate_limit` /
+  // `quota` ConstraintSpec. `.strict()` requires the key be declared here.
+  limits: external_exports.array(routeLimitOverrideSchema).min(1).max(8).optional(),
+  // FAR-680 + route-surfaces — the canonical route policy
+  // (authMode/timeout/retry/subject/surfaces/hidden). The compiler carries
+  // this from the route layer into the flat concrete-route shape so the
+  // entitlement `fr[]` fallback enforces the SAME policy as ROUTES_KV.
+  // `.strict()` requires the key be declared here.
+  policy: routePolicySchema.optional()
+}).strict();
+var routeCatalogEntrySchema = external_exports.object({
+  // Optional human-friendly summary; surfaced in dashboards / settings UI.
+  description: external_exports.string().max(500).optional(),
+  routes: external_exports.array(routeCatalogRouteSchema).min(1).max(50)
+});
+var routeCatalogSchema = external_exports.record(external_exports.string().min(1).max(100).regex(/^[a-z0-9_.:-]+$/), routeCatalogEntrySchema);
+var customPermissionSubjectSpecSchema = external_exports.object({
+  subject: external_exports.string().regex(CUSTOM_PERMISSION_NAME_PATTERN, "subject must be lowercase snake, 2-32 chars, starting with a letter"),
+  /** Extra grant-by-exact-name verbs. `read`/`write` are implied by the
+   *  route gating pair and may not be re-declared. */
+  verbs: external_exports.array(external_exports.string().regex(CUSTOM_PERMISSION_NAME_PATTERN, "verbs must be lowercase snake, 2-32 chars, starting with a letter")).max(16).refine((verbs) => new Set(verbs).size === verbs.length, {
+    message: "verbs must be unique"
+  }).refine((verbs) => !verbs.includes("read") && !verbs.includes("write"), "read and write are implied for a permission group and may not be re-declared").default([]),
+  /** Escalatory verbs — excluded from every write-class expansion and
+   *  grantable only by exact name. Must be a subset of `verbs`. */
+  escalatory: external_exports.array(external_exports.string().regex(CUSTOM_PERMISSION_NAME_PATTERN)).max(16).optional(),
+  description: external_exports.string().max(500).optional()
+}).strict().refine((entry) => (entry.escalatory ?? []).every((verb) => entry.verbs.includes(verb)), { message: "escalatory verbs must be a subset of verbs" });
+var customPermissionsBlockSchema = external_exports.array(customPermissionSubjectSpecSchema).max(32).refine((entries) => new Set(entries.map((entry) => entry.subject)).size === entries.length, { message: "permission subjects must be unique" });
+var businessCleanupPolicyModeSchema = external_exports.enum([
+  "report",
+  "pull_request"
+]);
+var businessChangeApprovalRiskSchema = external_exports.enum([
+  "safe",
+  "non_blocking",
+  "economic_risk",
+  "blocking"
+]);
+var businessOperatorPoliciesSchema = external_exports.object({
+  /**
+   * Route cleanup operator. Disabled by default; report-mode is the safe
+   * default so a business can surface zero-traffic runtime-route candidates
+   * before it opts into draft PR mutation.
+   */
+  cleanup: external_exports.object({
+    enabled: external_exports.boolean().default(false),
+    mode: businessCleanupPolicyModeSchema.default("report")
+  }).default({ enabled: false, mode: "report" }),
+  /**
+   * PR approval thresholds for manifest impact reports. This schema makes
+   * the policy a first-class business-as-code field even while enforcement is
+   * still report/label-only.
+   */
+  change_approval: external_exports.object({
+    auto_merge_max_risk: external_exports.enum(["none", "safe", "non_blocking"]).default("none"),
+    require_human_for: external_exports.array(businessChangeApprovalRiskSchema).default(["economic_risk", "blocking"])
+  }).default({
+    auto_merge_max_risk: "none",
+    require_human_for: ["economic_risk", "blocking"]
+  })
+}).default({
+  cleanup: { enabled: false, mode: "report" },
+  change_approval: {
+    auto_merge_max_risk: "none",
+    require_human_for: ["economic_risk", "blocking"]
+  }
+});
+var customerPortalAuthStrategySchema = external_exports.enum([
+  "hosted",
+  "test-personas"
+]);
+var businessCustomerContextSchema = external_exports.object({
+  /**
+   * Portal auth strategy for environment-scoped business applies. Production
+   * portal auth is provisioner-owned; preview/test environments can opt into
+   * test personas through Business-as-Code.
+   */
+  portal_auth: external_exports.object({
+    strategy: customerPortalAuthStrategySchema
+  }).optional()
+});
+var HTTP_HEADER_NAME_PATTERN = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
+var businessSpecSchema = external_exports.object({
+  business: external_exports.object({
+    visibility: external_exports.enum(["public", "private"]).default("public")
+    // Role-based access is not a spec flag; it turns on when the business
+    // first declares a route permission and never turns off. Specs that
+    // declare `business.rbac` are rejected by validation.
+  }),
+  gateway: external_exports.object({
+    // An HTTP header name: an RFC 7230 token. Anything else could never be
+    // sent by a client and would corrupt the request samples that name it.
+    authHeader: external_exports.string().min(1).max(100).regex(HTTP_HEADER_NAME_PATTERN, {
+      message: "authHeader must be an HTTP header name (letters, digits and !#$%&'*+.^_`|~-)"
+    }).default("x-api-key"),
+    upstreamAuth: external_exports.object({
+      type: external_exports.enum(["none", "static_bearer"]),
+      token: external_exports.string().optional()
+    }).default({ type: "none" })
+  }),
+  metering: external_exports.object({
+    meters: external_exports.array(meterDefinitionSchema).max(10).default([])
+  }).default({ meters: [] }),
+  /**
+   * BYO-Backend V1 — first-class backend declarations, keyed by backend id.
+   * A business may declare MULTIPLE backends; routes bind to one (a default
+   * applies when a business has exactly one backend OR exactly one is marked
+   * `default: true`). Single-backend businesses stay zero-config.
+   *
+   * OPTIONAL and emits NO key when absent — a business with no `backend`
+   * block hashes byte-identically to the pre-BYOB world. Cross-reference
+   * validation (route→backend resolution, route-meter ∈ backend `meters[]`,
+   * unambiguous default) lives in `validateBackendReferences`.
+   */
+  backend: businessBackendBlockSchema.optional(),
+  usage: usageBlockSchema.optional(),
+  usagePricing: external_exports.never({
+    error: "usagePricing is not supported. Define usage.meters.<key>.rating instead."
+  }).optional(),
+  routeCatalog: routeCatalogSchema.optional(),
+  /** Repo-owned custom permission subjects (permission-carrying
+   *  `fs.group`s). OPTIONAL and emits NO key when absent — a business with
+   *  no permission groups hashes byte-identically to before. */
+  permissions: customPermissionsBlockSchema.optional(),
+  resources: countedResourcesSchema,
+  policies: businessOperatorPoliciesSchema,
+  customer_context: businessCustomerContextSchema.optional(),
+  frontend: external_exports.never({
+    error: "frontend is not authorable in Business-as-Code. Define pages and navigation in the frontend application; use route policy surfaces for API/UI callability."
+  }).optional(),
+  // Plans declare their own billing shape (`meters`,
+  // `recurring_fee_cents`, `trial_days`). The business-level `billing` block retains
+  // only the live transition-policy fields. v(refactor) — the inert
+  // `gracePeriodDays` knob was deleted (the compiler hardcoded it and
+  // Stripe Smart Retries owns dunning); the block now carries the
+  // subscriber-change timing policy + the limit-upgrade projection flag.
+  billing: external_exports.object({
+    // When true (default), a plan limit INCREASE re-projects onto active
+    // subscribers immediately; a DECREASE always defers to period end.
+    // Read by advanceActiveSubscribersToLatestCompiledPlans.
+    applyLimitUpgradesInstantly: external_exports.boolean().optional(),
+    subscriberChangePolicy: subscriberChangePolicySchema.default({
+      default: "period_end",
+      when: {
+        price_increase: "period_end",
+        price_decrease: "immediate",
+        route_grant_added: "immediate",
+        route_grant_removed: "period_end",
+        limit_increased: "immediate",
+        limit_reduced: "period_end",
+        credit_increased: "immediate",
+        credit_reduced: "period_end",
+        rating_changed: "period_end"
+      },
+      allowImmediatePriceIncrease: false,
+      allowImmediateEntitlementReduction: false
+    })
+  }).default({
+    subscriberChangePolicy: {
+      default: "period_end",
+      when: {
+        price_increase: "period_end",
+        price_decrease: "immediate",
+        route_grant_added: "immediate",
+        route_grant_removed: "period_end",
+        limit_increased: "immediate",
+        limit_reduced: "period_end",
+        credit_increased: "immediate",
+        credit_reduced: "period_end",
+        rating_changed: "period_end"
+      },
+      allowImmediatePriceIncrease: false,
+      allowImmediateEntitlementReduction: false
+    }
+  }),
+  // Plan-set cap: SIX (2026-09-02 product decision). FAR-912 raised the
+  // original four to 8; four proved too tight for the real declared-kind
+  // spread (multi-meter prepaid + x402 + two opaque multiplier tiers +
+  // trial — the FAR-911 product shape is six), while eight invited
+  // illegible pricing pages. The dashboard MAX_PLANS mirror and
+  // docs/define/plans.mdx state the same number.
+  plans: external_exports.array(planSpecSchema).max(6).default([]),
+  /**
+   * Phase 3b — Lifecycle policy. Currently carries breaking-change
+   * governance: the deprecation window and successor-route
+   * requirements that the publish gate enforces when YAML diff
+   * removes a route or otherwise breaks compatibility.
+   *
+   * Absent or empty → no calendar enforcement (today's behavior).
+   * When set, core's `publish-validators` walks the diff and
+   * refuses changes that violate the policy (e.g. a route removal
+   * before the deprecation window has elapsed, or without a
+   * declared successor).
+   *
+   * Example:
+   *   lifecycle:
+   *     breaking_changes:
+   *       require_deprecation_window_days: 90
+   *       require_successor_route: true
+   */
+  lifecycle: external_exports.object({
+    breaking_changes: external_exports.object({
+      /** Minimum days a route must have been marked for removal
+       *  (in main-branch YAML) before the publish gate will let
+       *  it actually be removed. Set to 0 to disable. */
+      require_deprecation_window_days: external_exports.number().int().nonnegative().default(0),
+      /** When true, a route removal must declare a successor
+       *  route via the lifecycle metadata (mechanics in core
+       *  3b-2) before the publish gate accepts it. */
+      require_successor_route: external_exports.boolean().default(false)
+    }).default({
+      require_deprecation_window_days: 0,
+      require_successor_route: false
+    })
+  }).default({
+    breaking_changes: {
+      require_deprecation_window_days: 0,
+      require_successor_route: false
+    }
+  }),
+  /**
+   * Ephemeral-environment behaviour. Production never reads from
+   * here; the fields are only meaningful for env-branch compiles
+   * (env/* branches, validation bot, agent-CI flows). See
+   * `feature/env-flash-model` plan + `docs/yaml-edits.md`.
+   *
+   * `defaultPlan` (OPTIONAL): when set, the bootstrap-key endpoint
+   * (`POST /portal/businesses/.../test/bootstrap-key`) and the
+   * internal persona-issue endpoint (`POST /internal/personas/
+   * issue`) fall back to this planKey if the caller omits one.
+   * Lets agents in env-CI bootstrap a persona with zero plan-pick
+   * decision. If unset, callers MUST pass `planKey` explicitly
+   * (preserves today's behaviour). Compiler validation pins the
+   * value to a real `plans[].key`.
+   */
+  ephemeral: external_exports.object({
+    defaultPlan: external_exports.string().min(1).optional()
+  }).optional()
+}).superRefine((spec, ctx) => {
+  rejectUsagePricing(spec, ctx);
+  validatePaidPlanPrices(spec.plans, ctx);
+  validateMeterIdentities(spec, ctx);
+  validateMeterReferences(spec, ctx);
+  validateRouteMeters(spec, ctx);
+  validateLimitMeterReachability(spec, ctx);
+  validateBackendReferences(spec, ctx);
+});
+
+// ../contracts/dist/plans/spec/manifest-ir.js
+var MANIFEST_IR_VERSION = 1;
+var BUSINESS_MANIFEST_DIR = "business";
+var BUSINESS_MANIFEST_ENTRY = `${BUSINESS_MANIFEST_DIR}/business.ts`;
+var MANIFEST_IR_KIND_CODES = Object.freeze({
+  /** A business plan with no commerce entry while `commerce` is present. */
+  PLAN_MISSING_FROM_COMMERCE: "PLAN_MISSING_FROM_COMMERCE",
+  /** A commerce plan the business spec does not declare. */
+  COMMERCE_PLAN_UNKNOWN: "COMMERCE_PLAN_UNKNOWN",
+  /** A commerce route binding names a served route key no IR route op has. */
+  COMMERCE_ROUTE_BINDING_UNKNOWN_ROUTE: "COMMERCE_ROUTE_BINDING_UNKNOWN_ROUTE",
+  /** A bound route op does not REPORT a meter its commerce binding declares —
+   *  the gateway would not meter it and nothing would bill. */
+  COMMERCE_ROUTE_BINDING_NOT_REPORTED: "COMMERCE_ROUTE_BINDING_NOT_REPORTED"
+});
+function referenceIssue(ctx, code, path, message) {
+  ctx.addIssue({ code: "custom", path, message, params: { code } });
+}
+function validateCommercePlanAgreement(ir, ctx) {
+  const commercePlanByKey = new Map(ir.commerce.plans.map((plan) => [plan.key, plan]));
+  for (const [planIndex, plan] of ir.business.plans.entries()) {
+    const commercePlan = commercePlanByKey.get(plan.key);
+    if (!commercePlan) {
+      referenceIssue(ctx, MANIFEST_IR_KIND_CODES.PLAN_MISSING_FROM_COMMERCE, ["business", "plans", planIndex, "key"], `plan "${plan.key}" has no commerce manifest entry`);
+    }
+  }
+  if (ir.commerce !== void 0) {
+    const businessPlanKeys = new Set(ir.business.plans.map((p) => p.key));
+    for (const [commerceIndex, plan] of ir.commerce.plans.entries()) {
+      if (!businessPlanKeys.has(plan.key)) {
+        referenceIssue(ctx, MANIFEST_IR_KIND_CODES.COMMERCE_PLAN_UNKNOWN, ["commerce", "plans", commerceIndex, "key"], `commerce plan "${plan.key}" is not declared in business.plans`);
+      }
+    }
+  }
+}
+function validateBackgroundUsage(commerce, ctx) {
+  const refuse = (key, message) => ctx.addIssue({
+    code: "custom",
+    path: ["commerce", "routes"],
+    message: `background usage "${backgroundUsageKeyOf(key)}" ${message}`
+  });
+  const sources = commerce.routes?.filter(({ key }) => isBackgroundUsageRouteKey(key));
+  const declared = new Set(sources?.map(({ key }) => key));
+  for (const { routeKeys } of commerce.meterRouteBindings)
+    for (const key of routeKeys)
+      if (isBackgroundUsageRouteKey(key) && !declared.has(key))
+        refuse(key, "is bound to a meter and not declared");
+  for (const { key, offeringKey } of sources ?? []) {
+    if (!backgroundUsageKeySchema.safeParse(backgroundUsageKeyOf(key)).success)
+      refuse(key, 'must be named in lowercase letters, digits, "_" or "-", start with a letter or digit, and have at most 64 characters');
+    const offering = commerce.offerings.find((candidate) => candidate.key === offeringKey);
+    if (!offering)
+      continue;
+    const { meterKey, work } = offering;
+    if (work.cost?.mode === "declared")
+      refuse(key, `has an offering with a fixed cost per call, and there is no call: "${offeringKey}" needs a reported cost or a meter`);
+    if (work.cost === void 0 && meterKey === void 0)
+      refuse(key, `has nothing to report: "${offeringKey}" needs a reported cost or a meter`);
+    if (meterKey === "requests")
+      refuse(key, "is on the meter that counts requests, and it is not a request: give its offering a meter of its own");
+    const bound = commerce.meterRouteBindings.filter(({ routeKeys }) => routeKeys.includes(key)).map((binding) => [binding.offeringKey, ...binding.reports]);
+    const expected = [];
+    if (meterKey !== void 0)
+      expected.push([offeringKey, meterKey]);
+    if (JSON.stringify(bound) !== JSON.stringify(expected))
+      refuse(key, `must be bound to the meter of its offering "${offeringKey}", and to nothing else`);
+  }
+}
+function validateCommerceRouteBindings(ir, routesById, ctx) {
+  for (const [bindingIndex, binding] of (ir.commerce?.meterRouteBindings ?? []).entries()) {
+    for (const [routeKeyIndex, routeKey] of binding.routeKeys.entries()) {
+      if (isBackgroundUsageRouteKey(routeKey))
+        continue;
+      const route = routesById.get(routeKey);
+      if (!route) {
+        referenceIssue(ctx, MANIFEST_IR_KIND_CODES.COMMERCE_ROUTE_BINDING_UNKNOWN_ROUTE, [
+          "commerce",
+          "meterRouteBindings",
+          bindingIndex,
+          "routeKeys",
+          routeKeyIndex
+        ], `meterRoutes "${binding.key}" binds served route key "${routeKey}", which no declared route operation compiles to`);
+        continue;
+      }
+      const missing = binding.reports.filter((meterKey) => !route.reports.has(meterKey));
+      if (missing.length > 0) {
+        referenceIssue(ctx, MANIFEST_IR_KIND_CODES.COMMERCE_ROUTE_BINDING_NOT_REPORTED, ["commerce", "meterRouteBindings", bindingIndex, "reports"], `meterRoutes "${binding.key}" binds "${routeKey}" but that operation does not report ${missing.map((k) => `"${k}"`).join(", ")}`);
+      }
+    }
+  }
+}
+var privacyClassSchema = external_exports.enum(["keep", "token", "drop"]);
+var manifestCommerceSchema = commerceManifestV2Schema.safeExtend({
+  dimensions: sortedKeyedArray(commerceManifestV2Schema.shape.dimensions.element.safeExtend({
+    privacy: privacyClassSchema.optional()
+  }))
+});
+var eventPropertyKey = { key: stableCommerceKeySchema };
+var eventPropertySchema = external_exports.discriminatedUnion("type", [
+  external_exports.object({
+    ...eventPropertyKey,
+    type: external_exports.literal("int"),
+    unit: stableCommerceKeySchema.optional()
+  }).strict(),
+  external_exports.object({
+    ...eventPropertyKey,
+    type: external_exports.literal("number"),
+    unit: stableCommerceKeySchema.optional()
+  }).strict(),
+  external_exports.object({ ...eventPropertyKey, type: external_exports.literal("bool") }).strict(),
+  external_exports.object({
+    ...eventPropertyKey,
+    type: external_exports.literal("enum"),
+    values: external_exports.array(stableCommerceKeySchema).min(1).refine((values) => new Set(values).size === values.length, "enum values must be unique"),
+    privacy: external_exports.literal("keep").optional()
+  }).strict(),
+  external_exports.object({
+    ...eventPropertyKey,
+    type: external_exports.literal("string"),
+    privacy: privacyClassSchema.optional()
+  }).strict()
+]);
+var EVENT_PROPERTY_SLOT_LIMITS = { num: 8, str: 8, bool: 4 };
+function eventPropertySlotKind(property) {
+  switch (property.type) {
+    case "int":
+    case "number":
+      return "num";
+    case "bool":
+      return "bool";
+    case "enum":
+      return "str";
+    case "string":
+      if ((property.privacy ?? "drop") === "drop")
+        return void 0;
+      return "str";
+    default: {
+      const unhandled = property;
+      throw new Error(`Unhandled event property ${JSON.stringify(unhandled)}`);
+    }
+  }
+}
+var manifestEventsSchema = external_exports.array(external_exports.object({
+  name: external_exports.string().min(1).max(64).regex(/^[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)*$/),
+  description: external_exports.string().optional(),
+  invalid: external_exports.enum(["keep", "drop"]),
+  properties: external_exports.array(eventPropertySchema).superRefine((properties, ctx) => {
+    const keys2 = /* @__PURE__ */ new Set();
+    const counts = {
+      num: 0,
+      str: 0,
+      bool: 0
+    };
+    for (const [index, property] of properties.entries()) {
+      if (keys2.has(property.key))
+        ctx.addIssue({
+          code: "custom",
+          path: [index, "key"],
+          message: "event property keys must be unique"
+        });
+      keys2.add(property.key);
+      const kind = eventPropertySlotKind(property);
+      if (kind)
+        counts[kind] += 1;
+    }
+    const limits = EVENT_PROPERTY_SLOT_LIMITS;
+    if (counts.num > limits.num || counts.str > limits.str || counts.bool > limits.bool)
+      ctx.addIssue({
+        code: "custom",
+        message: `Each event supports at most ${limits.num} numeric, ${limits.str} text and ${limits.bool} boolean analytics properties`
+      });
+  })
+}).strict()).superRefine((events, ctx) => {
+  const names = /* @__PURE__ */ new Set();
+  for (const [index, event] of events.entries()) {
+    if (names.has(event.name))
+      ctx.addIssue({
+        code: "custom",
+        path: [index, "name"],
+        message: "event names must be unique"
+      });
+    names.add(event.name);
+  }
+});
+var manifestIrSchema = external_exports.object({
+  irVersion: external_exports.literal(MANIFEST_IR_VERSION),
+  /** Version of @farthershore/business that emitted this envelope. */
+  sdkVersion: external_exports.string().min(1).max(64),
+  /** Unified BusinessSpec — the live `CompileBusinessOptions.sourceSpec`. */
+  business: businessSpecSchema,
+  /** Deterministically ordered route declaration layers. */
+  routes: external_exports.array(routeLayerSchema).max(200),
+  /** Deterministically ordered named frontend integration declarations. */
+  frontendIntegrations: frontendIntegrationDeclarationsSchema,
+  /** Deterministic composable billing component graph. */
+  commerce: manifestCommerceSchema,
+  /** Typed product analytics declarations, independent of billing. */
+  events: manifestEventsSchema.optional(),
+  /** Analytics field classifications; absence leaves the default policy in force. */
+  privacy: external_exports.object({
+    subjectId: external_exports.enum(["token", "keep"]).optional(),
+    measureContext: external_exports.record(stableCommerceKeySchema, privacyClassSchema).optional()
+  }).strict().optional()
+}).strict().superRefine((ir, ctx) => {
+  const routesById = /* @__PURE__ */ new Map();
+  for (const [layerIndex, layer] of ir.routes.entries()) {
+    for (const [routeIndex, route] of layer.routes.entries()) {
+      const id2 = stableRouteScopeId({
+        actionId: route.action,
+        method: route.match.method,
+        path: route.match.path
+      });
+      const endpoint = canonicalizeScopeEndpoint(route.match.method, route.match.path);
+      const action = route.action ? layer.actions?.find((candidate) => candidate.id === route.action) : void 0;
+      const behavior = canonicalManifestJson({
+        action,
+        layer: {
+          backend: layer.backend,
+          cacheProfile: layer.cacheProfile,
+          description: layer.description,
+          mutation_class: layer.mutation_class,
+          runtime: layer.runtime
+        },
+        route: {
+          backend: route.backend ?? layer.backend,
+          inheritDefaultMeters: route.inheritDefaultMeters,
+          limits: route.limits,
+          metering: route.metering,
+          policy: route.policy,
+          unmetered: route.unmetered,
+          usagePolicy: route.usagePolicy
+        }
+      });
+      const previous = routesById.get(id2);
+      if (previous && previous.endpoint !== endpoint) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["routes", layerIndex, "routes", routeIndex, "action"],
+          message: `route id collision for "${id2}": maps to both ${previous.endpoint} and ${endpoint}`
+        });
+        continue;
+      }
+      if (previous && previous.behavior !== behavior) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["routes", layerIndex, "routes", routeIndex],
+          message: `conflicting route definition for "${id2}"`
+        });
+        continue;
+      }
+      routesById.set(id2, {
+        endpoint,
+        behavior,
+        reports: new Set(route.metering?.reports ?? [])
+      });
+    }
+  }
+  if (routesById.size > 0 && Object.keys(ir.business.backend ?? {}).length === 0) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["business", "backend"],
+      message: "business declares gateway routes but no backend. Declare at least one backend with fs.backend(); routes use the sole backend implicitly or may bind it explicitly.",
+      params: { code: BACKEND_DIAGNOSTIC_CODES.backendRequiredForRoute }
+    });
+  }
+  const declaredSubjects = new Map((ir.business.permissions ?? []).map((entry) => [
+    entry.subject,
+    new Set(entry.verbs)
+  ]));
+  for (const [layerIndex, layer] of ir.routes.entries()) {
+    for (const [routeIndex, route] of layer.routes.entries()) {
+      const routePath = [
+        "routes",
+        layerIndex,
+        "routes",
+        routeIndex
+      ];
+      if (route.permissionSubject !== void 0 && !declaredSubjects.has(route.permissionSubject)) {
+        ctx.addIssue({
+          code: "custom",
+          path: [...routePath, "permissionSubject"],
+          message: `route permission subject "${route.permissionSubject}" is not declared in business.permissions`
+        });
+      }
+      if (route.permissionVerb !== void 0) {
+        const verbs = route.permissionSubject !== void 0 ? declaredSubjects.get(route.permissionSubject) : void 0;
+        if (route.permissionSubject === void 0) {
+          ctx.addIssue({
+            code: "custom",
+            path: [...routePath, "permissionVerb"],
+            message: "permissionVerb requires permissionSubject (a permission-carrying group)"
+          });
+        } else if (verbs !== void 0 && !verbs.has(route.permissionVerb)) {
+          ctx.addIssue({
+            code: "custom",
+            path: [...routePath, "permissionVerb"],
+            message: `permission verb "${route.permissionVerb}" is not declared by permission subject "${route.permissionSubject}"`
+          });
+        }
+      }
+    }
+  }
+  for (const [subjectIndex, entry] of (ir.business.permissions ?? []).entries()) {
+    if (routesById.has(entry.subject)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["business", "permissions", subjectIndex, "subject"],
+        message: `permission subject "${entry.subject}" collides with a route id \u2014 rename the group or the route action`
+      });
+    }
+  }
+  for (const routeId of routesById.keys())
+    if (isBackgroundUsageRouteKey(routeId))
+      ctx.addIssue({
+        code: "custom",
+        path: ["routes"],
+        message: `route action "${routeId}" starts with "background.", which is reserved for fs.backgroundUsage; rename the action`
+      });
+  validateCommercePlanAgreement(ir, ctx);
+  validateCommerceRouteBindings(ir, routesById, ctx);
+  if (ir.commerce)
+    validateBackgroundUsage(ir.commerce, ctx);
+  for (const [planIndex, plan] of ir.business.plans.entries()) {
+    for (const [grantIndex, grant] of (plan.routeGrants ?? []).entries()) {
+      if (!routesById.has(grant)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["business", "plans", planIndex, "routeGrants", grantIndex],
+          message: `unknown route grant "${grant}" for plan "${plan.key}"`
+        });
+      }
+    }
+    for (const [grantIndex, grant] of (plan.frontendIntegrationGrants ?? []).entries()) {
+      if (!ir.frontendIntegrations.some((integration) => integration.id === grant)) {
+        ctx.addIssue({
+          code: "custom",
+          path: [
+            "business",
+            "plans",
+            planIndex,
+            "frontendIntegrationGrants",
+            grantIndex
+          ],
+          message: `unknown frontend integration grant "${grant}" for plan "${plan.key}"`
+        });
+      }
+    }
+  }
+});
+function canonicalManifestJson(value) {
+  return stableJson(JSON.parse(JSON.stringify(value)));
+}
+function stableJson(value) {
+  if (Array.isArray(value))
+    return `[${value.map(stableJson).join(",")}]`;
+  if (value && typeof value === "object") {
+    return `{${Object.entries(value).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([key, val]) => `${JSON.stringify(key)}:${stableJson(val)}`).join(",")}}`;
+  }
+  return JSON.stringify(value);
+}
+
+// ../contracts/dist/plans/limitable-quantities.js
+var ratingEntrySchema = external_exports.discriminatedUnion("kind", [
+  external_exports.object({ kind: external_exports.literal("identity") }).strict(),
+  external_exports.object({ kind: external_exports.literal("none") }).strict()
+]);
+var ratingDimensionKeySchema = external_exports.string().min(1).max(64).regex(/^[a-z0-9_]+$/);
+var SPEND_RATING_MAX_DIMENSIONS = 200;
+var spendRatingTableSchema = meterNameRecordSchema(ratingEntrySchema, ratingDimensionKeySchema).refine((table) => Object.keys(table).length <= SPEND_RATING_MAX_DIMENSIONS, {
+  message: `spendRating table exceeds ${SPEND_RATING_MAX_DIMENSIONS} dimensions`
+});
+var BILLING_PERIOD_SECONDS = NAMED_WINDOW_SECONDS.month;
+
+// ../contracts/dist/plans/billing-period.js
+var BILLING_INTERVAL_SECONDS = {
+  month: NAMED_WINDOW_SECONDS.month,
+  year: 31536e3
+};
+var PERIOD_FREE_USAGE_AUTHORITY = Object.freeze({
+  billingCycleId: "period-free",
+  billingCycleStartMs: 0,
+  /** The largest instant a JavaScript Date can hold. */
+  billingCycleEndMs: 864e13
+});
+var PERIOD_FREE_RATING_BOUNDS = Object.freeze({
+  startMs: PERIOD_FREE_USAGE_AUTHORITY.billingCycleStartMs,
+  endMs: PERIOD_FREE_USAGE_AUTHORITY.billingCycleEndMs
+});
 
 // ../tunnel-connector/dist/local-control-server.js
 var MAX_CONTROL_BODY_BYTES = 256 * 1024;
+
+// ../tunnel-connector/dist/ephemeral-relay-client.js
+var readRelayFrame = tolerantReader(ephemeralRelayFrameSchema);
+var KEY_REFUSAL_CODES = /* @__PURE__ */ new Set([
+  RUNTIME_ERROR_CODES.invalidToken,
+  "EPHEMERAL_RELAY_UNAUTHORIZED"
+]);
+
+// ../tunnel-connector/dist/connector-authority.js
+var readRulesResponse = tolerantReader(connectorRulesResponseSchema);
+var readRenewResponse = tolerantReader(connectorRenewResponseSchema);
 
 // src/core/tunnel.ts
 var REDACTED_TOKEN = REDACTED_SECRET;

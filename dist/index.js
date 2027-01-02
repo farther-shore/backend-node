@@ -26495,8 +26495,8 @@ var DEFAULT_CORE_URL = "https://core.farthershore.com";
 var DEFAULT_FLUSH_TIMEOUT_MS = 3e4;
 var SDK_VERSION = sdkVersion();
 function sdkVersion() {
-  if ("0.36.0".length > 0) {
-    return "0.36.0";
+  if ("0.36.1".length > 0) {
+    return "0.36.1";
   }
   return "0.0.0-dev";
 }
